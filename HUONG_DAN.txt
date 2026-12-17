@@ -3,17 +3,36 @@
 ════════════════════════════════════════════════════════════════
 
 MÁY CHỦ (chỉ 1 máy)
-  1. Chạy QLYC_Server.exe
-  2. Lần đầu: chép MÃ MÁY gửi đi lấy MÃ MỞ KHÓA, dán vào, bấm Kích hoạt
-  3. Bấm "Chọn…" để chọn THƯ MỤC LƯU DỮ LIỆU
-     (cơ sở dữ liệu và toàn bộ file YC đính kèm nằm trong thư mục này)
-  4. Bấm "Khởi động máy chủ" — cửa sổ sẽ hiện 2 địa chỉ
-  5. Giữ cửa sổ mở trong lúc mọi người đang dùng
-  Lần sau mở lên app tự chạy thẳng, không phải làm lại.
+
+  BƯỚC 1 — KÍCH HOẠT (chỉ làm một lần cho mỗi máy)
+    Chạy QLYC_Server.exe. Cửa sổ chỉ hiện đúng ô kích hoạt.
+    Chép MÃ MÁY gửi đi lấy MÃ MỞ KHÓA, dán vào, bấm "Kích hoạt".
+    >>> GIỮ LẠI mã mở khóa — khi quên mật khẩu admin sẽ cần dán lại.
+
+  BƯỚC 2 — KẾT NỐI HỆ THỐNG
+    Kích hoạt xong, ô kích hoạt biến mất, hiện ô kết nối.
+    Bấm "Chọn…" chọn THƯ MỤC LƯU DỮ LIỆU
+    (cơ sở dữ liệu và toàn bộ file YC đính kèm nằm trong thư mục này).
+    Bấm "▶ Kết nối hệ thống".
+
+    App tự mở trên trình duyệt, cửa sổ hiện 2 địa chỉ, rồi sau vài giây
+    TỰ ẨN XUỐNG KHAY (góc phải thanh tác vụ, cạnh đồng hồ — có thể phải
+    bấm mũi tên ^ mới thấy). Hệ thống VẪN CHẠY NGẦM cho các máy LAN.
+
+    Biểu tượng dưới khay:
+      - Bấm trái       : mở app trên máy này
+      - Bấm phải       : hiện lại cửa sổ máy chủ, hoặc Thoát (dừng hẳn)
+    Bấm dấu X trên cửa sổ chỉ ẩn đi, KHÔNG tắt máy chủ.
+    Muốn tắt hẳn thì bấm phải vào biểu tượng khay rồi chọn Thoát.
+
+  Lần sau mở exe: không hỏi kích hoạt nữa, tự kết nối và tự ẩn xuống khay.
+  Máy chủ phải để máy mở, đừng tắt máy hay đăng xuất Windows.
 
 CÁC MÁY KHÁC TRONG LAN
   Mở trình duyệt, gõ địa chỉ máy chủ hiện ra, ví dụ:  http://10.71.5.20:8080
   Không cần cài gì trên máy đó.
+  Lần đầu khởi động, Windows hỏi tường lửa thì chọn "Allow access"
+  và nhớ tick ô "Private networks", không thì máy khác không vào được.
 
 ĐĂNG NHẬP
   App KHÔNG có sẵn tài khoản mặc định nào.

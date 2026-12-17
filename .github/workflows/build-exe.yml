@@ -50,7 +50,9 @@ jobs:
           --hidden-import db --hidden-import api --hidden-import ocr
           --hidden-import import_reader --hidden-import helpers
           --hidden-import activation
+          --hidden-import pystray --hidden-import PIL
           --collect-submodules cryptography
+          --collect-submodules pystray
           app/server.py
 
       - uses: actions/upload-artifact@v4

@@ -88,66 +88,140 @@ def start_server(data_dir, port, on_ready=None):
 
 
 # ──────────────────────────────────────────────────────────
-#  Cửa sổ khởi động
+#  Biểu tượng dưới khay hệ thống (góc phải thanh tác vụ)
+# ──────────────────────────────────────────────────────────
+def make_tray(title, on_open, on_show, on_quit, lan_text):
+    """Trả về biểu tượng khay, hoặc None nếu máy không hỗ trợ."""
+    try:
+        import pystray
+        from PIL import Image, ImageDraw
+    except Exception:
+        return None
+    try:
+        img = Image.new("RGB", (64, 64), "#1558b0")
+        d = ImageDraw.Draw(img)
+        d.ellipse((8, 8, 56, 56), fill="#ffffff")
+        d.ellipse((20, 20, 44, 44), fill="#1558b0")
+        menu = pystray.Menu(
+            pystray.MenuItem("Mở app trên máy này", lambda *_: on_open(), default=True),
+            pystray.MenuItem(lan_text, None, enabled=False),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Hiện cửa sổ máy chủ", lambda *_: on_show()),
+            pystray.MenuItem("Thoát (dừng máy chủ)", lambda *_: on_quit()),
+        )
+        icon = pystray.Icon("QLYC", img, title, menu)
+        threading.Thread(target=icon.run, daemon=True).start()
+        return icon
+    except Exception:
+        return None
+
+
+# ──────────────────────────────────────────────────────────
+#  Cửa sổ khởi động — hai bước: kích hoạt, rồi kết nối
 # ──────────────────────────────────────────────────────────
 def run_gui():
     import tkinter as tk
-    from tkinter import filedialog, messagebox, ttk
+    from tkinter import filedialog, messagebox
     import activation
 
     cfg = load_cfg()
+    st = {"running": False, "icon": None, "url_local": "", "url_lan": ""}
+
     root = tk.Tk()
     root.title(APP_NAME)
-    root.geometry("620x430")
     root.resizable(False, False)
 
     tk.Label(root, text=APP_NAME, font=("Segoe UI", 15, "bold"),
              fg="#1558b0").pack(pady=(14, 2))
-    tk.Label(root, text="Máy chủ nội bộ — các máy khác truy cập qua LAN",
-             font=("Segoe UI", 9), fg="#607089").pack()
+    sub = tk.Label(root, text="", font=("Segoe UI", 9), fg="#607089")
+    sub.pack()
 
     body = tk.Frame(root)
-    body.pack(fill="both", expand=True, padx=18, pady=12)
+    body.pack(fill="both", expand=True, padx=20, pady=12)
 
-    # ── Kích hoạt ─────────────────────────────────────────
+    f_lic = tk.Frame(body)       # bước 1: kích hoạt
+    f_conn = tk.Frame(body)      # bước 2: kết nối hệ thống
+
+    # ══ BƯỚC 1 — KÍCH HOẠT ════════════════════════════════
     mid = activation.device_code_show(CFG_DIR)
     activated, exp_ts, was_expired = activation.status(CFG_DIR)
 
-    lic = tk.LabelFrame(body, text=" Kích hoạt ", font=("Segoe UI", 9, "bold"))
-    lic.pack(fill="x", pady=(0, 10))
-
-    row = tk.Frame(lic); row.pack(fill="x", padx=10, pady=(8, 4))
-    tk.Label(row, text="Mã máy:", width=10, anchor="w").pack(side="left")
-    e_mid = tk.Entry(row, font=("Consolas", 11)); e_mid.pack(side="left", fill="x", expand=True)
+    tk.Label(f_lic, text="Mã máy — gửi mã này để lấy mã mở khóa:",
+             font=("Segoe UI", 9), fg="#334155", anchor="w").pack(fill="x")
+    r1 = tk.Frame(f_lic); r1.pack(fill="x", pady=(4, 10))
+    e_mid = tk.Entry(r1, font=("Consolas", 12)); e_mid.pack(side="left", fill="x", expand=True)
     e_mid.insert(0, mid); e_mid.config(state="readonly")
-    tk.Button(row, text="Chép",
-              command=lambda: (root.clipboard_clear(), root.clipboard_append(mid))
+    tk.Button(r1, text="Chép", width=7,
+              command=lambda: (root.clipboard_clear(), root.clipboard_append(mid),
+                               messagebox.showinfo(APP_NAME, "Đã chép mã máy."))
               ).pack(side="left", padx=(6, 0))
 
-    row2 = tk.Frame(lic); row2.pack(fill="x", padx=10, pady=(0, 8))
-    tk.Label(row2, text="Mã mở khóa:", width=10, anchor="w").pack(side="left")
-    e_code = tk.Entry(row2, font=("Consolas", 9)); e_code.pack(side="left", fill="x", expand=True)
-    lbl_lic = tk.Label(lic, text="", font=("Segoe UI", 9), anchor="w")
-    lbl_lic.pack(fill="x", padx=10, pady=(0, 8))
+    tk.Label(f_lic, text="Mã mở khóa:", font=("Segoe UI", 9), fg="#334155",
+             anchor="w").pack(fill="x")
+    r2 = tk.Frame(f_lic); r2.pack(fill="x", pady=(4, 8))
+    e_code = tk.Entry(r2, font=("Consolas", 9)); e_code.pack(side="left", fill="x", expand=True)
+    tk.Button(r2, text="Kích hoạt", width=10,
+              command=lambda: do_activate()).pack(side="left", padx=(6, 0))
 
-    def show_lic_state():
-        if not activation.gate_on():
-            lbl_lic.config(text="Bản này không yêu cầu kích hoạt.", fg="#607089")
-            e_code.config(state="disabled")
-            return
-        if activated:
-            han = "vĩnh viễn" if not exp_ts else \
-                __import__("time").strftime("%H:%M %d/%m/%Y",
-                                            __import__("time").localtime(exp_ts))
-            lbl_lic.config(text="✅ Đã kích hoạt — hạn dùng: " + han, fg="#1b7f3b")
-            e_code.config(state="disabled")
-        elif was_expired:
+    lbl_lic = tk.Label(f_lic, text="", font=("Segoe UI", 9), anchor="w",
+                       justify="left", wraplength=480)
+    lbl_lic.pack(fill="x")
+    tk.Label(f_lic, text="Giữ lại mã mở khóa này — khi quên mật khẩu admin sẽ cần dán lại.",
+             font=("Segoe UI", 8), fg="#607089", anchor="w", justify="left",
+             wraplength=480).pack(fill="x", pady=(8, 0))
+
+    # ══ BƯỚC 2 — KẾT NỐI HỆ THỐNG ═════════════════════════
+    tk.Label(f_conn, text="Thư mục lưu dữ liệu", font=("Segoe UI", 9),
+             fg="#334155", anchor="w").pack(fill="x")
+    r3 = tk.Frame(f_conn); r3.pack(fill="x", pady=(4, 2))
+    e_dir = tk.Entry(r3); e_dir.pack(side="left", fill="x", expand=True)
+    e_dir.insert(0, cfg.get("data_dir", ""))
+
+    def pick_dir():
+        p = filedialog.askdirectory(title="Chọn thư mục lưu dữ liệu và file YC")
+        if p:
+            e_dir.delete(0, "end"); e_dir.insert(0, p)
+    tk.Button(r3, text="Chọn…", width=7, command=pick_dir).pack(side="left", padx=(6, 0))
+    tk.Label(f_conn, text="Cơ sở dữ liệu và file YC đính kèm nằm trong thư mục này.",
+             font=("Segoe UI", 8), fg="#607089", anchor="w").pack(fill="x", pady=(0, 10))
+
+    r4 = tk.Frame(f_conn); r4.pack(fill="x")
+    tk.Label(r4, text="Cổng:", font=("Segoe UI", 9)).pack(side="left")
+    e_port = tk.Entry(r4, width=7); e_port.pack(side="left", padx=(6, 14))
+    e_port.insert(0, str(cfg.get("port", DEFAULT_PORT)))
+    btn = tk.Button(r4, text="▶  Kết nối hệ thống", font=("Segoe UI", 10, "bold"),
+                    bg="#1558b0", fg="white", padx=16, pady=4,
+                    activebackground="#0f4596", activeforeground="white")
+    btn.pack(side="left")
+
+    lbl_info = tk.Label(f_conn, text="", font=("Segoe UI", 10), justify="left",
+                        anchor="w", fg="#1558b0")
+    lbl_info.pack(fill="x", pady=(12, 0))
+
+    r5 = tk.Frame(f_conn)
+    tk.Button(r5, text="🌐  Mở app", width=14,
+              command=lambda: webbrowser.open(st["url_local"])).pack(side="left")
+    tk.Button(r5, text="⬇  Ẩn cửa sổ", width=14,
+              command=lambda: hide_window()).pack(side="left", padx=(8, 0))
+
+    # ══ Chuyển qua lại giữa hai bước ══════════════════════
+    def show_lic():
+        f_conn.pack_forget()
+        f_lic.pack(fill="both", expand=True)
+        sub.config(text="Bước 1 — kích hoạt phần mềm trên máy này")
+        root.geometry("540x300")
+        if was_expired:
             lbl_lic.config(text="⏰ Mã đã hết hạn. Gửi MÃ MÁY MỚI ở trên để xin gia hạn.",
                            fg="#b45309")
         else:
-            lbl_lic.config(text="⚠️ Chưa kích hoạt. Gửi mã máy ở trên để lấy mã mở khóa.",
+            lbl_lic.config(text="⚠️ Máy này chưa kích hoạt. Gửi mã máy ở trên để lấy mã mở khóa.",
                            fg="#b45309")
-    show_lic_state()
+
+    def show_conn():
+        f_lic.pack_forget()
+        f_conn.pack(fill="both", expand=True)
+        sub.config(text="Máy chủ nội bộ — các máy khác truy cập qua LAN")
+        root.geometry("540x330")
 
     def do_activate():
         nonlocal activated, exp_ts, was_expired
@@ -157,82 +231,125 @@ def run_gui():
             return
         activation.save_code(CFG_DIR, e_code.get())
         activated, exp_ts, was_expired = activation.status(CFG_DIR)
-        show_lic_state()
         messagebox.showinfo(APP_NAME, "Kích hoạt thành công.\nThời hạn: "
-                            + activation.duration_text(mins))
+                            + activation.duration_text(mins)
+                            + "\n\nHãy lưu lại mã mở khóa này — dùng để đặt lại "
+                              "mật khẩu admin nếu quên.")
+        show_conn()          # xong kích hoạt là bỏ hẳn ô kích hoạt đi
 
-    tk.Button(row2, text="Kích hoạt", command=do_activate).pack(side="left", padx=(6, 0))
+    # ══ Chạy ẩn dưới khay ═════════════════════════════════
+    def hide_window():
+        if st["icon"] is not None:
+            root.withdraw()
+        else:
+            root.iconify()
 
-    # ── Thư mục dữ liệu ───────────────────────────────────
-    dd = tk.LabelFrame(body, text=" Thư mục lưu dữ liệu ", font=("Segoe UI", 9, "bold"))
-    dd.pack(fill="x", pady=(0, 10))
-    r3 = tk.Frame(dd); r3.pack(fill="x", padx=10, pady=8)
-    e_dir = tk.Entry(r3); e_dir.pack(side="left", fill="x", expand=True)
-    e_dir.insert(0, cfg.get("data_dir", ""))
+    def show_window():
+        root.after(0, lambda: (root.deiconify(), root.lift(), root.focus_force()))
 
-    def pick_dir():
-        p = filedialog.askdirectory(title="Chọn thư mục lưu dữ liệu và file YC")
-        if p:
-            e_dir.delete(0, "end"); e_dir.insert(0, p)
-    tk.Button(r3, text="Chọn…", command=pick_dir).pack(side="left", padx=(6, 0))
-    tk.Label(dd, text="Cơ sở dữ liệu và toàn bộ file YC đính kèm được lưu trong thư mục này.",
-             font=("Segoe UI", 8), fg="#607089", anchor="w").pack(fill="x", padx=10, pady=(0, 8))
+    def quit_all():
+        if st["icon"] is not None:
+            try:
+                st["icon"].stop()
+            except Exception:
+                pass
+        os._exit(0)
 
-    # ── Cổng + nút chạy ───────────────────────────────────
-    r4 = tk.Frame(body); r4.pack(fill="x")
-    tk.Label(r4, text="Cổng:").pack(side="left")
-    e_port = tk.Entry(r4, width=7); e_port.pack(side="left", padx=(6, 14))
-    e_port.insert(0, str(cfg.get("port", DEFAULT_PORT)))
+    def on_close():
+        if st["running"]:
+            hide_window()
+        else:
+            quit_all()
+    root.protocol("WM_DELETE_WINDOW", on_close)
 
-    lbl_info = tk.Label(body, text="", font=("Segoe UI", 10), justify="left",
-                        anchor="w", fg="#1558b0")
-    lbl_info.pack(fill="x", pady=(12, 0))
-
-    btn = tk.Button(r4, text="▶  Khởi động máy chủ", font=("Segoe UI", 10, "bold"),
-                    bg="#1558b0", fg="white", padx=14, pady=4)
-    btn.pack(side="left")
-
-    def do_start():
-        if not activated:
-            messagebox.showerror(APP_NAME, "Chưa kích hoạt. Nhập mã mở khóa trước."); return
+    # ══ Khởi động máy chủ ═════════════════════════════════
+    def do_start(auto=False):
+        if st["running"]:
+            return
         d = e_dir.get().strip()
         if not d:
-            messagebox.showerror(APP_NAME, "Chưa chọn thư mục lưu dữ liệu."); return
+            if not auto:
+                messagebox.showerror(APP_NAME, "Chưa chọn thư mục lưu dữ liệu.")
+            return
         try:
             os.makedirs(d, exist_ok=True)
         except Exception as ex_:
-            messagebox.showerror(APP_NAME, "Không tạo được thư mục:\n%s" % ex_); return
+            messagebox.showerror(APP_NAME, "Không tạo được thư mục:\n%s" % ex_)
+            return
         try:
             port = int(e_port.get().strip() or DEFAULT_PORT)
         except ValueError:
-            messagebox.showerror(APP_NAME, "Cổng không hợp lệ."); return
+            messagebox.showerror(APP_NAME, "Cổng không hợp lệ.")
+            return
 
-        save_cfg({"data_dir": d, "port": port})
-        btn.config(state="disabled", text="Đang chạy…")
+        c = load_cfg()
+        c.update({"data_dir": d, "port": port})
+        save_cfg(c)
+        st["running"] = True
+        btn.config(state="disabled", text="●  Đang chạy")
         e_dir.config(state="disabled"); e_port.config(state="disabled")
 
         ip = lan_ip()
-        url_local = "http://localhost:%d" % port
-        url_lan = "http://%s:%d" % (ip, port)
+        st["url_local"] = "http://localhost:%d" % port
+        st["url_lan"] = "http://%s:%d" % (ip, port)
         lbl_info.config(text=(
-            "✅ Máy chủ đang chạy.\n\n"
-            "• Trên máy này:        %s\n"
-            "• Các máy khác trong LAN:  %s\n\n"
-            "Giữ cửa sổ này mở trong lúc mọi người đang dùng."
-        ) % (url_local, url_lan))
+            "✅ Hệ thống đang chạy.\n\n"
+            "• Trên máy này:            %s\n"
+            "• Các máy khác trong LAN:  %s"
+        ) % (st["url_local"], st["url_lan"]))
+        r5.pack(fill="x", pady=(12, 0))
+        root.geometry("540x420")
 
         def worker():
             try:
-                start_server(d, port, on_ready=lambda: webbrowser.open(url_local))
+                start_server(d, port, on_ready=lambda: webbrowser.open(st["url_local"]))
             except Exception as e2:
-                messagebox.showerror(APP_NAME, "Lỗi khởi động máy chủ:\n%s" % e2)
+                st["running"] = False
+                txt = str(e2).lower()
+                if "address already in use" in txt or "10048" in txt:
+                    # Thường là đã mở phần mềm này rồi, nó đang chạy ngầm
+                    root.after(0, lambda: messagebox.showwarning(
+                        APP_NAME,
+                        "Hệ thống đang chạy sẵn rồi (cổng %d đã có người dùng).\n\n"
+                        "Tìm biểu tượng phần mềm ở khay góc phải thanh tác vụ,\n"
+                        "bấm vào đó để mở app. Hoặc đổi sang cổng khác." % port))
+                else:
+                    root.after(0, lambda: messagebox.showerror(
+                        APP_NAME, "Lỗi khởi động máy chủ:\n%s" % e2))
+                root.after(0, lambda: (btn.config(state="normal", text="▶  Kết nối hệ thống"),
+                                       e_dir.config(state="normal"),
+                                       e_port.config(state="normal")))
         threading.Thread(target=worker, daemon=True).start()
 
-    btn.config(command=do_start)
+        # Thu xuống khay, máy chủ vẫn chạy ngầm cho LAN
+        st["icon"] = make_tray(
+            APP_NAME + " — đang chạy",
+            lambda: webbrowser.open(st["url_local"]),
+            show_window, lambda: root.after(0, quit_all),
+            "LAN: " + st["url_lan"])
+        if st["icon"] is not None:
+            if not cfg.get("da_bao_khay"):
+                # Lần đầu thu xuống khay thì nói rõ, không thì người dùng
+                # tưởng phần mềm đã tắt và không biết cách mở lại.
+                root.after(1200, lambda: messagebox.showinfo(
+                    APP_NAME,
+                    "Cửa sổ này sẽ ẩn xuống khay hệ thống (góc phải thanh tác vụ,\n"
+                    "cạnh đồng hồ — có thể phải bấm mũi tên ^ để thấy).\n\n"
+                    "Hệ thống vẫn chạy ngầm, các máy trong LAN dùng bình thường.\n\n"
+                    "Bấm vào biểu tượng đó để mở app, bấm chuột phải để hiện lại\n"
+                    "cửa sổ này hoặc thoát hẳn."))
+                c2 = load_cfg(); c2["da_bao_khay"] = True; save_cfg(c2)
+            root.after(3000, hide_window)
 
-    # Tự chạy luôn nếu lần trước đã cấu hình xong
-    if activated and cfg.get("data_dir"):
-        root.after(400, do_start)
+    btn.config(command=lambda: do_start(False))
+
+    # ══ Vào bước nào ══════════════════════════════════════
+    if activated or not activation.gate_on():
+        show_conn()
+        if cfg.get("data_dir"):
+            root.after(500, lambda: do_start(True))
+    else:
+        show_lic()
 
     root.mainloop()
 
