@@ -59,6 +59,7 @@ def prepare_data_dir(path):
         "db":      os.path.join(path, "qlyc.db"),
         "uploads": os.path.join(path, "uploads"),
         "backup":  os.path.join(path, "backup"),
+        "cfg":     CFG_DIR,          # nơi giữ mã kích hoạt (để đặt lại mật khẩu admin)
     }
 
 

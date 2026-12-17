@@ -83,6 +83,31 @@ def sha256(s):
     return hashlib.sha256((s or "").encode("utf-8")).hexdigest()
 
 
+# ── Mật khẩu ────────────────────────────────────────────────
+# Lưu dạng băm có muối (PBKDF2), không lưu mật khẩu gốc.
+# Vẫn chấp nhận bản băm kiểu cũ để tài khoản tạo trước đó đăng nhập được.
+def pwhash(password):
+    import secrets
+    salt = secrets.token_bytes(16)
+    h = hashlib.pbkdf2_hmac("sha256", (password or "").encode("utf-8"),
+                            salt, 200000, dklen=32)
+    return "pbkdf2$200000$%s$%s" % (salt.hex(), h.hex())
+
+
+def pwcheck(stored, password):
+    import hmac as _hmac
+    stored = stored or ""
+    if stored.startswith("pbkdf2$"):
+        try:
+            _, it, salt, want = stored.split("$", 3)
+            got = hashlib.pbkdf2_hmac("sha256", (password or "").encode("utf-8"),
+                                      bytes.fromhex(salt), int(it), dklen=32).hex()
+            return _hmac.compare_digest(got, want)
+        except Exception:
+            return False
+    return bool(stored) and _hmac.compare_digest(stored, sha256(password))
+
+
 # ════════════════════════════════════════════════════════════
 # CẤU TRÚC BẢNG — giữ đúng như MySQL cũ để mọi chức năng chạy y nguyên
 # ════════════════════════════════════════════════════════════
@@ -186,12 +211,8 @@ def _create_schema(con):
     CREATE INDEX IF NOT EXISTS ix_xm_dt     ON xacminh(doituong);
     """)
 
-    # Tài khoản quản trị mặc định — giữ nguyên như bản XAMPP
-    row = con.execute("SELECT id FROM users WHERE username='Doi1'").fetchone()
-    if not row:
-        con.execute(
-            "INSERT INTO users(username,password,role,hoten) VALUES(?,?,?,?)",
-            ("Doi1", sha256("minh1979"), "admin", "Quản Trị Viên"))
+    # KHÔNG tạo sẵn tài khoản nào. Lần đầu chạy, người dùng tự đặt mật khẩu
+    # admin ngay trên màn hình đăng nhập.
 
     # Danh mục mặc định
     n = con.execute("SELECT COUNT(*) c FROM danhmuc").fetchone()["c"]

@@ -30,6 +30,19 @@ def can_edit():    return session.get("role") in ("admin", "user")
 def is_admin():    return session.get("role") == "admin"
 
 
+def _check_newpass(user, p, p2):
+    """Quy tắc chung cho mật khẩu mới. Trả về câu báo lỗi, hoặc None nếu đạt."""
+    if not (user or "").strip():
+        return "Chưa nhập tên đăng nhập."
+    if len(p or "") < 6:
+        return "Mật khẩu phải từ 6 ký tự trở lên."
+    if p != p2:
+        return "Hai ô mật khẩu không giống nhau."
+    if (p or "").strip().lower() == (user or "").strip().lower():
+        return "Mật khẩu không được trùng tên đăng nhập."
+    return None
+
+
 def ok(**kw):
     d = {"ok": True}; d.update(kw); return jsonify(d)
 
@@ -146,12 +159,65 @@ def handle_auth():
                       hoten=session["hoten"])
         return jsonify({"ok": False})
 
+    if act == "need_setup":
+        # Chưa có admin nào → màn hình đăng nhập sẽ hỏi đặt mật khẩu lần đầu
+        n = db.q1("SELECT COUNT(*) c FROM users WHERE role='admin'")
+        return ok(setup=(not n or not n["c"]))
+
+    if act == "setup_admin":
+        n = db.q1("SELECT COUNT(*) c FROM users WHERE role='admin'")
+        if n and n["c"]:
+            return err("Đã có tài khoản admin. Dùng chức năng đổi mật khẩu.")
+        u = S(request.form.get("username"))
+        p = S(request.form.get("password"))
+        p2 = S(request.form.get("password2"))
+        h = S(request.form.get("hoten")) or "Quản Trị Viên"
+        e = _check_newpass(u, p, p2)
+        if e:
+            return err(e)
+        try:
+            db.ex("INSERT INTO users(username,password,role,hoten) VALUES(?,?,?,?)",
+                  (u, db.pwhash(p), "admin", h))
+        except Exception:
+            return err("Tên đăng nhập đã tồn tại")
+        row = db.q1("SELECT id,username,role,hoten FROM users WHERE username=?", (u,))
+        session["uid"] = row["id"]; session["username"] = row["username"]
+        session["role"] = row["role"]; session["hoten"] = row["hoten"] or row["username"]
+        session.permanent = True
+        return ok(role=row["role"], username=row["username"], hoten=session["hoten"])
+
+    if act == "reset_admin":
+        # Quên mật khẩu admin: dán mã mở khóa đã nhập khi chạy exe lần đầu
+        import activation
+        codes = activation.saved_codes(PATHS.get("cfg") or "")
+        if not codes:
+            return err("Máy này chưa kích hoạt nên không có mã để đối chiếu.")
+        got = "".join(c for c in (request.form.get("code") or "").upper()
+                      if c in "0123456789ABCDEF")
+        if len(got) < 100:
+            return err("Chưa dán đủ mã mở khóa.")
+        import hmac as _hmac
+        if not any(_hmac.compare_digest(got, c) for c in codes):
+            return err("Mã mở khóa không đúng với máy này.")
+        row = db.q1("SELECT id,username FROM users WHERE role='admin' ORDER BY id LIMIT 1")
+        p = S(request.form.get("password"))
+        p2 = S(request.form.get("password2"))
+        uname = row["username"] if row else S(request.form.get("username"))
+        e = _check_newpass(uname, p, p2)
+        if e:
+            return err(e)
+        if row:
+            db.ex("UPDATE users SET password=?,active=1 WHERE id=?", (db.pwhash(p), row["id"]))
+        else:
+            db.ex("INSERT INTO users(username,password,role,hoten) VALUES(?,?,?,?)",
+                  (uname, db.pwhash(p), "admin", "Quản Trị Viên"))
+        return ok(msg="Đã đặt mật khẩu admin mới. Hãy đăng nhập lại.")
+
     if act == "login":
         u = S(request.form.get("username"))
-        p = db.sha256(request.form.get("password") or "")
-        row = db.q1("SELECT id,username,role,hoten FROM users "
-                    "WHERE username=? AND password=? AND active=1 LIMIT 1", (u, p))
-        if row:
+        row = db.q1("SELECT id,username,role,hoten,password FROM users "
+                    "WHERE username=? AND active=1 LIMIT 1", (u,))
+        if row and db.pwcheck(row["password"], request.form.get("password") or ""):
             session["uid"] = row["id"]
             session["username"] = row["username"]
             session["role"] = row["role"]
@@ -168,14 +234,17 @@ def handle_auth():
     if act == "change_pass":
         if not session.get("uid"):
             return err("Chưa đăng nhập")
-        old = db.sha256(request.form.get("old_pass") or "")
-        new = S(request.form.get("new_pass"))
-        if len(new) < 4:
-            return err("Mật khẩu mới phải ít nhất 4 ký tự")
         uid = I(session["uid"])
-        if not db.q1("SELECT id FROM users WHERE id=? AND password=?", (uid, old)):
+        cur = db.q1("SELECT username,password FROM users WHERE id=?", (uid,))
+        if not cur or not db.pwcheck(cur["password"], request.form.get("old_pass") or ""):
             return err("Mật khẩu cũ không đúng")
-        db.ex("UPDATE users SET password=? WHERE id=?", (db.sha256(new), uid))
+        new = S(request.form.get("new_pass"))
+        e = _check_newpass(cur["username"], new, new)
+        if e:
+            return err(e)
+        if db.pwcheck(cur["password"], new):
+            return err("Mật khẩu mới trùng mật khẩu cũ")
+        db.ex("UPDATE users SET password=? WHERE id=?", (db.pwhash(new), uid))
         return ok(msg="Đổi mật khẩu thành công")
 
     if act == "list_users":
@@ -194,7 +263,7 @@ def handle_auth():
             return err("Tên đăng nhập và mật khẩu (min 4 ký tự) bắt buộc")
         try:
             db.ex("INSERT INTO users(username,password,role,hoten) VALUES(?,?,?,?)",
-                  (u, db.sha256(p), "user", h))
+                  (u, db.pwhash(p), "user", h))
         except Exception:
             return err("Tên đăng nhập đã tồn tại")
         return ok(msg="Tạo tài khoản thành công")
@@ -206,7 +275,7 @@ def handle_auth():
         if uid <= 0 or len(p) < 4:
             return err("Dữ liệu không hợp lệ")
         db.ex("UPDATE users SET password=? WHERE id=? AND role='user'",
-              (db.sha256(p), uid))
+              (db.pwhash(p), uid))
         return ok(msg="Đặt lại mật khẩu thành công")
 
     if act == "toggle_user":

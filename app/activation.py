@@ -198,10 +198,28 @@ def check_code(cfg_dir, code):
 def save_code(cfg_dir, code):
     """Lưu mã và mốc bắt đầu tính hạn."""
     st = _load(cfg_dir)
-    st["sig"] = re.sub(r"[^0-9A-F]", "", (code or "").upper())
+    sig = re.sub(r"[^0-9A-F]", "", (code or "").upper())
+    st["sig"] = sig
+    # Mã đầu tiên từng nhập trên máy này — dùng để đặt lại mật khẩu admin
+    # khi quên. Giữ nguyên kể cả sau này gia hạn bằng mã khác.
+    if not st.get("sig_first"):
+        st["sig_first"] = sig
     st["start"] = _now(cfg_dir)
     st["expired"] = False
     _save(cfg_dir)
+
+
+def saved_codes(cfg_dir):
+    """Các mã mở khóa đã dùng trên máy này (mã đầu tiên và mã hiện tại)."""
+    if not cfg_dir:
+        return []
+    st = _load(cfg_dir)
+    out = []
+    for k in ("sig_first", "sig"):
+        v = st.get(k)
+        if v and v not in out:
+            out.append(v)
+    return out
 
 
 def status(cfg_dir):

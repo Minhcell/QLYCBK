@@ -428,6 +428,49 @@ table tbody tr:hover td{background:#f5f8ff;}
             onkeydown="if(event.key==='Enter')doLogin()">
         </div>
         <button class="lbtn" onclick="doLogin()">🔓 Đăng Nhập</button>
+        <button class="lback" onclick="showForgot()">Quên mật khẩu admin?</button>
+        <button class="lback" onclick="backToStep1()">← Quay lại</button>
+      </div>
+
+      <!-- Đặt mật khẩu admin lần đầu -->
+      <div id="step2-setup" class="lform">
+        <div id="s-msg" class="lmsg"></div>
+        <div class="guest-note">
+          <strong>🔐 Lần đầu chạy máy chủ này</strong><br>
+          Hệ thống chưa có tài khoản nào. Bạn tự đặt tài khoản admin một lần.<br>
+          <b>Nhớ kỹ mật khẩu.</b> Nếu quên, vẫn đặt lại được bằng mã mở khóa
+          đã nhập khi chạy phần mềm lần đầu trên máy này.
+        </div>
+        <div class="lrow"><label>Tên đăng nhập admin</label>
+          <input type="text" id="s-user" autocomplete="off" placeholder="VD: quantri"></div>
+        <div class="lrow"><label>Họ tên hiển thị</label>
+          <input type="text" id="s-hoten" autocomplete="off" placeholder="VD: Nguyễn Văn A"></div>
+        <div class="lrow"><label>Mật khẩu (từ 6 ký tự)</label>
+          <input type="password" id="s-pass" autocomplete="new-password"></div>
+        <div class="lrow"><label>Gõ lại mật khẩu</label>
+          <input type="password" id="s-pass2" autocomplete="new-password"
+            onkeydown="if(event.key==='Enter')doSetupAdmin()"></div>
+        <button class="lbtn" onclick="doSetupAdmin()">✔ Đặt mật khẩu admin</button>
+      </div>
+
+      <!-- Quên mật khẩu admin -->
+      <div id="step2-forgot" class="lform">
+        <div id="f-msg" class="lmsg"></div>
+        <div class="guest-note">
+          <strong>🔑 Đặt lại mật khẩu admin</strong><br>
+          Dán MÃ MỞ KHÓA đã nhập khi chạy phần mềm lần đầu trên máy này.
+          Máy chủ đối chiếu ngay trong máy, không gửi đi đâu.
+        </div>
+        <div class="lrow"><label>Mã mở khóa</label>
+          <textarea id="f-code" rows="3" spellcheck="false"
+            style="width:100%;font-family:monospace;font-size:12px"
+            placeholder="Dán cả đoạn mã, có dấu gạch cũng được"></textarea></div>
+        <div class="lrow"><label>Mật khẩu admin mới (từ 6 ký tự)</label>
+          <input type="password" id="f-pass" autocomplete="new-password"></div>
+        <div class="lrow"><label>Gõ lại mật khẩu mới</label>
+          <input type="password" id="f-pass2" autocomplete="new-password"
+            onkeydown="if(event.key==='Enter')doResetAdmin()"></div>
+        <button class="lbtn" onclick="doResetAdmin()">✔ Đặt mật khẩu mới</button>
         <button class="lback" onclick="backToStep1()">← Quay lại</button>
       </div>
 
@@ -987,22 +1030,61 @@ document.addEventListener('click', e => {
 // ─────────────────────────────────────────────────
 // ĐĂNG NHẬP
 // ─────────────────────────────────────────────────
+const LPANES = ['step2-login','step2-guest','step2-setup','step2-forgot'];
+function showPane(id) {
+  $('step1').style.display = id ? 'none' : '';
+  LPANES.forEach(x => $(x).className = 'lform' + (x === id ? ' show' : ''));
+}
 function pickRole(role) {
-  $('step1').style.display = 'none';
-  $('step2-login').className = 'lform';
-  $('step2-guest').className = 'lform';
-  if (role === 'guest') {
-    $('step2-guest').className = 'lform show';
-  } else {
-    $('step2-login').className = 'lform show';
-    setTimeout(() => $('l-user').focus(), 80);
+  if (role === 'guest') { showPane('step2-guest'); return; }
+  if (role === 'admin' && NEED_SETUP) {
+    showPane('step2-setup');
+    setTimeout(() => $('s-user').focus(), 80);
+    return;
   }
+  showPane('step2-login');
+  setTimeout(() => $('l-user').focus(), 80);
 }
 function backToStep1() {
-  $('step1').style.display = '';
-  $('step2-login').className = 'lform';
-  $('step2-guest').className = 'lform';
+  showPane(null);
   $('l-msg').className = 'lmsg';
+}
+function showForgot() {
+  showPane('step2-forgot');
+  $('f-msg').className = 'lmsg';
+  setTimeout(() => $('f-code').focus(), 80);
+}
+
+// Có cần đặt mật khẩu admin lần đầu không
+let NEED_SETUP = false;
+(async () => {
+  try {
+    const d = await AUTH('need_setup', {});
+    NEED_SETUP = !!(d.ok && d.setup);
+  } catch (e) {}
+})();
+
+async function doSetupAdmin() {
+  const u = val('s-user'), p = $('s-pass').value, p2 = $('s-pass2').value;
+  const el = $('s-msg');
+  el.textContent = 'Đang đặt…'; el.className = 'lmsg';
+  const d = await AUTH('setup_admin',
+    {username:u, hoten:val('s-hoten'), password:p, password2:p2});
+  if (d.ok) { NEED_SETUP = false; startApp(d.role, d.hoten, d.username); }
+  else { el.textContent = d.msg || 'Không đặt được'; el.className = 'lmsg err'; }
+}
+
+async function doResetAdmin() {
+  const el = $('f-msg');
+  el.textContent = 'Đang kiểm tra mã…'; el.className = 'lmsg';
+  const d = await AUTH('reset_admin', {code:$('f-code').value,
+    password:$('f-pass').value, password2:$('f-pass2').value});
+  if (d.ok) {
+    el.textContent = d.msg || 'Đã đặt mật khẩu mới.'; el.className = 'lmsg ok';
+    setTimeout(() => { showPane('step2-login'); $('l-pass').value=''; }, 1500);
+  } else {
+    el.textContent = d.msg || 'Không đặt được'; el.className = 'lmsg err';
+  }
 }
 
 async function doLogin() {

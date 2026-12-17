@@ -16,7 +16,20 @@ CÁC MÁY KHÁC TRONG LAN
   Không cần cài gì trên máy đó.
 
 ĐĂNG NHẬP
-  Tài khoản quản trị:  Doi1  /  minh1979
+  App KHÔNG có sẵn tài khoản mặc định nào.
+
+  Lần đầu vào: bấm ô ADMIN, màn hình sẽ hỏi đặt tài khoản admin.
+  Bạn tự đặt tên đăng nhập và mật khẩu (từ 6 ký tự).
+
+  Đổi mật khẩu: bấm nút "Đổi mật khẩu" trên thanh đầu trang,
+  nhập mật khẩu cũ rồi mật khẩu mới.
+
+  QUÊN MẬT KHẨU ADMIN: ở màn hình đăng nhập bấm "Quên mật khẩu admin?",
+  dán MÃ MỞ KHÓA đã nhập khi chạy phần mềm lần đầu trên máy này,
+  rồi đặt mật khẩu mới.
+  >>> Vì vậy hãy GIỮ LẠI mã mở khóa đó, đừng xóa tin nhắn chứa mã.
+
+  Tài khoản phụ cho cán bộ: admin vào mục Quản trị để tạo.
 
 CHUYỂN SANG MÁY KHÁC
   Copy thư mục dữ liệu + file QLYC_Server.exe sang máy mới, chạy và
