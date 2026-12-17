@@ -109,8 +109,8 @@ def run_gui():
     body.pack(fill="both", expand=True, padx=18, pady=12)
 
     # ── Kích hoạt ─────────────────────────────────────────
-    mid = activation.machine_id()
-    activated, exp = activation.load_saved(CFG_DIR)
+    mid = activation.device_code_show(CFG_DIR)
+    activated, exp_ts, was_expired = activation.status(CFG_DIR)
 
     lic = tk.LabelFrame(body, text=" Kích hoạt ", font=("Segoe UI", 9, "bold"))
     lic.pack(fill="x", pady=(0, 10))
@@ -130,26 +130,35 @@ def run_gui():
     lbl_lic.pack(fill="x", padx=10, pady=(0, 8))
 
     def show_lic_state():
+        if not activation.gate_on():
+            lbl_lic.config(text="Bản này không yêu cầu kích hoạt.", fg="#607089")
+            e_code.config(state="disabled")
+            return
         if activated:
-            han = "vĩnh viễn" if not exp else \
-                __import__("time").strftime("%d/%m/%Y", __import__("time").localtime(exp))
+            han = "vĩnh viễn" if not exp_ts else \
+                __import__("time").strftime("%H:%M %d/%m/%Y",
+                                            __import__("time").localtime(exp_ts))
             lbl_lic.config(text="✅ Đã kích hoạt — hạn dùng: " + han, fg="#1b7f3b")
             e_code.config(state="disabled")
+        elif was_expired:
+            lbl_lic.config(text="⏰ Mã đã hết hạn. Gửi MÃ MÁY MỚI ở trên để xin gia hạn.",
+                           fg="#b45309")
         else:
             lbl_lic.config(text="⚠️ Chưa kích hoạt. Gửi mã máy ở trên để lấy mã mở khóa.",
                            fg="#b45309")
     show_lic_state()
 
     def do_activate():
-        nonlocal activated, exp
-        ok, msg, e = activation.check_code(e_code.get(), mid)
-        if ok:
-            activation.save_code(CFG_DIR, e_code.get())
-            activated, exp = True, e
-            show_lic_state()
-            messagebox.showinfo(APP_NAME, "Kích hoạt thành công.")
-        else:
+        nonlocal activated, exp_ts, was_expired
+        ok, msg, mins = activation.check_code(CFG_DIR, e_code.get())
+        if not ok:
             messagebox.showerror(APP_NAME, msg or "Mã không hợp lệ")
+            return
+        activation.save_code(CFG_DIR, e_code.get())
+        activated, exp_ts, was_expired = activation.status(CFG_DIR)
+        show_lic_state()
+        messagebox.showinfo(APP_NAME, "Kích hoạt thành công.\nThời hạn: "
+                            + activation.duration_text(mins))
 
     tk.Button(row2, text="Kích hoạt", command=do_activate).pack(side="left", padx=(6, 0))
 
