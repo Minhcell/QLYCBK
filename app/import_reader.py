@@ -87,7 +87,8 @@ def read_xlsx(path):
         # 3. Chọn sheet có dòng tiêu đề khớp nhiều cột nhất
         best, best_score = [], -1
         kws = ['stt', 'ky hieu', 'ho ten', 'sdt', 'loai dt',
-               'ngay bd', 'ngay kt', 'don vi']
+               'ngay bd', 'ngay kt', 'don vi',
+               'so yeu cau', 'ten doi tuong', 'thue bao', 'nam sinh']
         for n in names:
             try:
                 sheet = zf.read(n).decode("utf-8", "replace")
@@ -238,6 +239,15 @@ def map_header(h):
     if t == "":
         return None
     if re.search(r"^stt$|^so tt|thu tu", t):                       return "stt"
+    # ── Mẫu Excel mới: Số yêu cầu, Ngày yêu cầu, Năm sinh, Số thuê bao/IMEI,
+    #    Bí số chuyên án, Thời gian thực hiện yêu cầu (dd/mm/yyyy-dd/mm/yyyy)
+    if re.search(r"thoi gian thuc hien|thoi gian yeu cau|thoi han thuc hien", t):
+        return "thoigian"
+    if re.search(r"ngay yeu cau|ngay yc", t):                      return "ngayyc"
+    if re.search(r"so yeu cau", t):                                 return "kyhieu"
+    if re.search(r"nam sinh|ngay sinh", t):                         return "namsinh"
+    if re.search(r"thue bao|imei", t):                              return "sdt"
+    if re.search(r"bi so", t):                                      return "soca"
     if re.search(r"ky hieu|kyhieu|so yc|so cong van", t):           return "kyhieu"
     if re.search(r"ho ten|hoten|ho va ten|ten doi tuong", t):       return "hoten"
     if re.search(r"so dien thoai|sdt|dien thoai", t):               return "sdt"
@@ -362,6 +372,40 @@ def norm_kyhieu(v):
     if m:
         return m.group(1)
     return re.sub(r"\s+", "", t)
+
+
+# ════════════════════════════════════════════════════════════
+# TÁCH "THỜI GIAN THỰC HIỆN YÊU CẦU" → (ngày bắt đầu, ngày kết thúc)
+#   "09/9/2025-9/12/2025" → ("9/9/2025", "9/12/2025")
+#   Nhận cả "từ 9/9/2025 đến 9/12/2025", "9/9 - 9/12/2025" (mượn năm sau)
+# ════════════════════════════════════════════════════════════
+def split_thoigian(v):
+    t = str(v or "").strip()
+    if t == "":
+        return "", ""
+    # Cả ô là 1 ngày dạng số serial Excel
+    if re.match(r"^\d+(\.\d+)?$", t):
+        d = excel_date(t)
+        return d, ""
+    found = re.findall(r"(\d{1,2})\s*[/\-.]\s*(\d{1,2})(?:\s*[/\-.]\s*(\d{2,4}))?", t)
+    dates = []
+    for dd, mm, yy in found:
+        if not (1 <= int(dd) <= 31 and 1 <= int(mm) <= 12):
+            continue
+        if yy and len(yy) == 2:
+            yy = "20" + yy
+        dates.append([int(dd), int(mm), yy])
+    if not dates:
+        return "", ""
+    first, last = dates[0], dates[-1] if len(dates) > 1 else None
+    if last and not last[2] and first[2]:
+        last[2] = first[2]
+    if last and not first[2] and last[2]:
+        first[2] = last[2]
+
+    def fmt(x):
+        return "%d/%d/%s" % (x[0], x[1], x[2]) if x[2] else ""
+    return fmt(first), (fmt(last) if last else "")
 
 
 # ════════════════════════════════════════════════════════════

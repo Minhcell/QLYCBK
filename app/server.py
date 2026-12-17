@@ -77,6 +77,9 @@ def start_server(data_dir, port, on_ready=None):
         db.ensure_column(t, "lucluong", "TEXT")
         db.ensure_column(t, "soqd", "TEXT")
     db.ensure_column("xacminh", "doiphoihop", "TEXT")
+    # Mẫu Excel mới: Ngày yêu cầu + Năm sinh (giám sát)
+    db.ensure_column("giamsat", "ngayyc", "TEXT")
+    db.ensure_column("giamsat", "namsinh", "TEXT")
 
     app = api.create_app(paths)
 

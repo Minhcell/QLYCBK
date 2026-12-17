@@ -413,7 +413,8 @@ def _gs_form():
         doituong=S(f("doituong")), soca=S(f("soca")), noidung=S(f("noidung")),
         sdt=S(f("sdt")), ngaynhan=date_to_ts(f("ngaynhan")),
         ngayxong=date_to_ts(f("ngayxong")), donvi=S(f("donvi")),
-        phoihop=S(f("phoihop")), canbo=S(f("canbo")), ghichu=S(f("ghichu")))
+        phoihop=S(f("phoihop")), canbo=S(f("canbo")), ghichu=S(f("ghichu")),
+        ngayyc=S(f("ngayyc")), namsinh=S(f("namsinh")))
 
 
 def a_gs_add():
@@ -436,10 +437,11 @@ def a_gs_add():
         nid = db.ex(
             "INSERT INTO giamsat(kyhieu,hoten,loaidt,tinhchat,lucluong,doituong,"
             "soca,noidung,sdtgiamsat,ngaynhan,ngayxong,donvi,doiphoihop,canbo,"
-            "ghichu,scan_file) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "ghichu,scan_file,ngayyc,namsinh) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (d["kyhieu"], d["hoten"], d["loaidt"], d["tinhchat"], d["lucluong"],
              d["doituong"], d["soca"], d["noidung"], d["sdt"], d["ngaynhan"],
-             d["ngayxong"], d["donvi"], d["phoihop"], d["canbo"], d["ghichu"], scan))
+             d["ngayxong"], d["donvi"], d["phoihop"], d["canbo"], d["ghichu"], scan,
+             d["ngayyc"], d["namsinh"]))
     except Exception as e:
         return err("Lỗi lưu CSDL: %s" % e)
 
@@ -457,10 +459,11 @@ def a_gs_edit():
     scan = upload_file("scan", "gs")
     sql = ("UPDATE giamsat SET kyhieu=?,hoten=?,loaidt=?,tinhchat=?,lucluong=?,"
            "doituong=?,soca=?,noidung=?,sdtgiamsat=?,ngaynhan=?,ngayxong=?,"
-           "donvi=?,doiphoihop=?,canbo=?,ghichu=?")
+           "donvi=?,doiphoihop=?,canbo=?,ghichu=?,ngayyc=?,namsinh=?")
     p = [d["kyhieu"], d["hoten"], d["loaidt"], d["tinhchat"], d["lucluong"],
          d["doituong"], d["soca"], d["noidung"], d["sdt"], d["ngaynhan"],
-         d["ngayxong"], d["donvi"], d["phoihop"], d["canbo"], d["ghichu"]]
+         d["ngayxong"], d["donvi"], d["phoihop"], d["canbo"], d["ghichu"],
+         d["ngayyc"], d["namsinh"]]
     if scan:
         sql += ",scan_file=?"; p.append(scan)
     sql += " WHERE id=?"; p.append(rid)
@@ -720,7 +723,8 @@ def a_parse_import():
     h_idx = 0
     for n in range(min(len(arr), 6)):
         joined = ir.strip_vn(" ".join(str(c) for c in arr[n]))
-        if "ho ten" in joined or "ky hieu" in joined or "stt" in joined:
+        if ("ho ten" in joined or "ky hieu" in joined or "stt" in joined
+                or "so yeu cau" in joined or "ten doi tuong" in joined):
             h_idx = n
             break
 
@@ -740,6 +744,18 @@ def a_parse_import():
                 cell = cell.replace("\u00a0", " ")
                 obj[key] = re.sub(r"\s+", " ", cell).strip()
 
+        # Mẫu Excel mới: "Thời gian thực hiện yêu cầu" = "9/9/2025-9/12/2025"
+        #   → ngày đầu vào Ngày bắt đầu, ngày sau vào Ngày kết thúc
+        if "thoigian" in obj:
+            bd, kt = ir.split_thoigian(obj.pop("thoigian"))
+            if bd and not obj.get("ngaynhan"):
+                obj["ngaynhan"] = bd
+            if kt and not obj.get("ngayxong"):
+                obj["ngayxong"] = kt
+        if "ngayyc" in obj:
+            obj["ngayyc"] = ir.excel_date(obj["ngayyc"])
+        if "namsinh" in obj:
+            obj["namsinh"] = ir.excel_date(obj["namsinh"])
         if "ngaynhan" in obj:
             obj["ngaynhan"] = ir.excel_date(obj["ngaynhan"])
         if "ngayxong" in obj:
@@ -802,11 +818,12 @@ def a_gs_import():
 
         db.ex("INSERT INTO giamsat(kyhieu,hoten,loaidt,tinhchat,lucluong,doituong,"
               "soca,soqd,noidung,sdtgiamsat,ngaynhan,ngayxong,donvi,doiphoihop,"
-              "canbo,ghichu) VALUES(?,?,'',?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              "canbo,ghichu,ngayyc,namsinh) VALUES(?,?,'',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
               (S(r.get("kyhieu")), hoten, S(r.get("tinhchat")), S(r.get("lucluong")),
                S(r.get("doituong")), S(r.get("soca")), S(r.get("soqd")),
                S(r.get("noidung")), sdt, ngaynhan, ngayxong, S(r.get("donvi")),
-               S(r.get("phoihop")), S(r.get("canbo")), S(r.get("ghichu"))))
+               S(r.get("phoihop")), S(r.get("canbo")), S(r.get("ghichu")),
+               S(r.get("ngayyc")), S(r.get("namsinh"))))
         added += 1
     return ok(added=added, skipped=skipped)
 
