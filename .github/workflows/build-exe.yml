@@ -27,8 +27,12 @@ jobs:
         env:
           UNLOCK_PUBKEY: ${{ secrets.UNLOCK_PUBKEY }}
         run: |
+          # Ưu tiên secret UNLOCK_PUBKEY; không có thì lấy khóa công khai trong repo.
+          # Đây là KHÓA CÔNG KHAI — chỉ kiểm tra được chữ ký, không tạo được mã mở khóa.
           $key = $env:UNLOCK_PUBKEY
-          if (-not $key) { Write-Error "Thiếu secret UNLOCK_PUBKEY"; exit 1 }
+          if (-not $key) { $key = (Get-Content "app/pubkey.txt" -Raw).Trim() }
+          if (-not $key) { Write-Error "Khong tim thay khoa cong khai"; exit 1 }
+          Write-Host ("Dung khoa dai {0} ky tu" -f $key.Length)
           $p = "app/activation.py"
           (Get-Content $p -Raw -Encoding UTF8).Replace('@@UNLOCK_PUBKEY@@', $key) |
             Set-Content $p -Encoding UTF8
