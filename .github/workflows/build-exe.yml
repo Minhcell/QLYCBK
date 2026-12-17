@@ -1,0 +1,61 @@
+name: Build QLYC_Server.exe
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cài thư viện
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Nhúng khóa công khai kích hoạt
+        shell: pwsh
+        env:
+          UNLOCK_PUBKEY: ${{ secrets.UNLOCK_PUBKEY }}
+        run: |
+          $key = $env:UNLOCK_PUBKEY
+          if (-not $key) { Write-Error "Thiếu secret UNLOCK_PUBKEY"; exit 1 }
+          $p = "app/activation.py"
+          (Get-Content $p -Raw -Encoding UTF8).Replace('@@UNLOCK_PUBKEY@@', $key) |
+            Set-Content $p -Encoding UTF8
+
+      - name: Đóng gói exe
+        run: >
+          pyinstaller --noconfirm --onefile --windowed
+          --name QLYC_Server
+          --add-data "web;web"
+          --paths app
+          --hidden-import waitress
+          --hidden-import db --hidden-import api --hidden-import ocr
+          --hidden-import import_reader --hidden-import helpers
+          --hidden-import activation
+          --collect-submodules cryptography
+          app/server.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QLYC_Server
+          path: dist/QLYC_Server.exe
+
+      - name: Tạo bản phát hành
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          files: dist/QLYC_Server.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

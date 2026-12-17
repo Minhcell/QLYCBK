@@ -1,0 +1,788 @@
+# -*- coding: utf-8 -*-
+"""
+Phần xử lý — chuyển nguyên từ api.php + auth.php sang Python.
+Giữ đúng tên hành động và dạng dữ liệu trả về nên giao diện không phải sửa gì.
+"""
+import json
+import os
+import random
+import re
+import threading
+import time
+from datetime import datetime
+
+from flask import (Flask, jsonify, request, send_from_directory, session)
+
+import db
+import import_reader as ir
+from helpers import date_to_ts, ts_to_date, s as S, i as I
+
+PATHS = {}
+_import_store = {}          # giữ dữ liệu file nhập của từng phiên làm việc
+_import_lock = threading.Lock()
+
+
+# ──────────────────────────────────────────────────────────
+#  Quyền
+# ──────────────────────────────────────────────────────────
+def can_write():   return bool(session.get("uid"))
+def can_edit():    return session.get("role") in ("admin", "user")
+def is_admin():    return session.get("role") == "admin"
+
+
+def ok(**kw):
+    d = {"ok": True}; d.update(kw); return jsonify(d)
+
+
+def err(msg):
+    return jsonify({"ok": False, "msg": msg})
+
+
+# ──────────────────────────────────────────────────────────
+#  File đính kèm — lưu trong thư mục dữ liệu người dùng chọn
+# ──────────────────────────────────────────────────────────
+def upload_file(field, subdir):
+    f = request.files.get(field)
+    if not f or not f.filename:
+        return ""
+    d = os.path.join(PATHS["uploads"], subdir)
+    os.makedirs(d, exist_ok=True)
+    ext = os.path.splitext(f.filename)[1].lower().lstrip(".")
+    name = "%d_%d.%s" % (int(time.time()), random.randint(1000, 9999), ext)
+    f.save(os.path.join(d, name))
+    return "uploads/%s/%s" % (subdir, name)
+
+
+def delete_file(rel):
+    if not rel:
+        return
+    rel = str(rel).replace("\\", "/")
+    if not rel.startswith("uploads/"):
+        return
+    p = os.path.join(PATHS["uploads"], rel[len("uploads/"):])
+    try:
+        if os.path.isfile(p):
+            os.unlink(p)
+    except OSError:
+        pass
+
+
+def month_after(ts):
+    """Mốc đầu tháng kế tiếp của ts — dùng cho quy tắc lọc 'đến ngày' theo tháng."""
+    d = datetime.fromtimestamp(ts)
+    y, m = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+    return int(datetime(y, m, 1).timestamp())
+
+
+# ──────────────────────────────────────────────────────────
+def create_app(paths):
+    global PATHS
+    PATHS = paths
+
+    web_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web")
+    web_dir = os.path.abspath(web_dir)
+    if not os.path.isdir(web_dir):          # khi chạy trong file exe
+        import sys
+        web_dir = os.path.join(getattr(sys, "_MEIPASS", "."), "web")
+
+    app = Flask(__name__, static_folder=None)
+    app.secret_key = _secret_key(paths)
+    app.config["MAX_CONTENT_LENGTH"] = 256 * 1024 * 1024   # cho file nhập lớn
+
+    # ── Giao diện ──
+    @app.route("/")
+    @app.route("/index.html")
+    def index():
+        return send_from_directory(web_dir, "index.html")
+
+    # ── File đính kèm (scan, văn bản kết quả) ──
+    @app.route("/uploads/<path:rel>")
+    def uploads(rel):
+        return send_from_directory(PATHS["uploads"], rel)
+
+    @app.route("/auth.php", methods=["POST"])
+    def auth_php():
+        return handle_auth()
+
+    @app.route("/api.php", methods=["GET", "POST"])
+    def api_php():
+        return handle_api()
+
+    @app.route("/ocr.php", methods=["POST"])
+    def ocr_php():
+        import ocr
+        return ocr.handle(PATHS)
+
+    return app
+
+
+def _secret_key(paths):
+    p = os.path.join(os.path.dirname(paths["db"]), ".seckey")
+    try:
+        with open(p, "rb") as f:
+            k = f.read()
+        if len(k) >= 32:
+            return k
+    except OSError:
+        pass
+    k = os.urandom(32)
+    try:
+        with open(p, "wb") as f:
+            f.write(k)
+    except OSError:
+        pass
+    return k
+
+
+# ══════════════════════════════════════════════════════════
+#  ĐĂNG NHẬP / TÀI KHOẢN  (auth.php)
+# ══════════════════════════════════════════════════════════
+def handle_auth():
+    act = S(request.form.get("action"))
+
+    if act == "check":
+        if session.get("uid"):
+            return ok(role=session["role"], username=session["username"],
+                      hoten=session["hoten"])
+        return jsonify({"ok": False})
+
+    if act == "login":
+        u = S(request.form.get("username"))
+        p = db.sha256(request.form.get("password") or "")
+        row = db.q1("SELECT id,username,role,hoten FROM users "
+                    "WHERE username=? AND password=? AND active=1 LIMIT 1", (u, p))
+        if row:
+            session["uid"] = row["id"]
+            session["username"] = row["username"]
+            session["role"] = row["role"]
+            session["hoten"] = row["hoten"] or row["username"]
+            session.permanent = True
+            return ok(role=row["role"], username=row["username"],
+                      hoten=session["hoten"])
+        return err("Sai tên đăng nhập hoặc mật khẩu")
+
+    if act == "logout":
+        session.clear()
+        return ok()
+
+    if act == "change_pass":
+        if not session.get("uid"):
+            return err("Chưa đăng nhập")
+        old = db.sha256(request.form.get("old_pass") or "")
+        new = S(request.form.get("new_pass"))
+        if len(new) < 4:
+            return err("Mật khẩu mới phải ít nhất 4 ký tự")
+        uid = I(session["uid"])
+        if not db.q1("SELECT id FROM users WHERE id=? AND password=?", (uid, old)):
+            return err("Mật khẩu cũ không đúng")
+        db.ex("UPDATE users SET password=? WHERE id=?", (db.sha256(new), uid))
+        return ok(msg="Đổi mật khẩu thành công")
+
+    if act == "list_users":
+        if not is_admin():
+            return err("Không có quyền")
+        return ok(data=db.q("SELECT id,username,hoten,active,created_at "
+                            "FROM users WHERE role='user' ORDER BY id ASC"))
+
+    if act == "create_user":
+        if not is_admin():
+            return err("Không có quyền")
+        u = S(request.form.get("username"))
+        p = S(request.form.get("password"))
+        h = S(request.form.get("hoten"))
+        if not u or len(p) < 4:
+            return err("Tên đăng nhập và mật khẩu (min 4 ký tự) bắt buộc")
+        try:
+            db.ex("INSERT INTO users(username,password,role,hoten) VALUES(?,?,?,?)",
+                  (u, db.sha256(p), "user", h))
+        except Exception:
+            return err("Tên đăng nhập đã tồn tại")
+        return ok(msg="Tạo tài khoản thành công")
+
+    if act == "reset_pass":
+        if not is_admin():
+            return err("Không có quyền")
+        uid, p = I(request.form.get("uid")), S(request.form.get("new_pass"))
+        if uid <= 0 or len(p) < 4:
+            return err("Dữ liệu không hợp lệ")
+        db.ex("UPDATE users SET password=? WHERE id=? AND role='user'",
+              (db.sha256(p), uid))
+        return ok(msg="Đặt lại mật khẩu thành công")
+
+    if act == "toggle_user":
+        if not is_admin():
+            return err("Không có quyền")
+        db.ex("UPDATE users SET active=? WHERE id=? AND role='user'",
+              (I(request.form.get("active")), I(request.form.get("uid"))))
+        return ok()
+
+    if act == "delete_user":
+        if not is_admin():
+            return err("Không có quyền")
+        db.ex("DELETE FROM users WHERE id=? AND role='user'",
+              (I(request.form.get("uid")),))
+        return ok()
+
+    return err("Action không hợp lệ")
+
+
+# ══════════════════════════════════════════════════════════
+#  API CHÍNH  (api.php)
+# ══════════════════════════════════════════════════════════
+def handle_api():
+    act = S(request.form.get("action") or request.args.get("action"))
+    fn = _ACTIONS.get(act)
+    if fn:
+        return fn()
+    return err("Action không hợp lệ: " + act)
+
+
+# ── DANH MỤC ──────────────────────────────────────────────
+def a_dm_all():
+    data = {"gs": {}, "xm": {}}
+    for r in db.q("SELECT tab,loai,gia_tri FROM danhmuc ORDER BY tab,loai,thu_tu,id"):
+        data.setdefault(r["tab"], {}).setdefault(r["loai"], []).append(r["gia_tri"])
+    return ok(data=data)
+
+
+def a_dm_add():
+    if not can_edit():
+        return err("Không có quyền")
+    tab, loai, val = (S(request.form.get("tab")), S(request.form.get("loai")),
+                      S(request.form.get("val")))
+    if not tab or not loai or not val:
+        return err("Thiếu dữ liệu")
+    db.ex("INSERT OR IGNORE INTO danhmuc(tab,loai,gia_tri) VALUES(?,?,?)",
+          (tab, loai, val))
+    return ok()
+
+
+def a_dm_del():
+    if not can_edit():
+        return err("Không có quyền")
+    db.ex("DELETE FROM danhmuc WHERE tab=? AND loai=? AND gia_tri=?",
+          (S(request.form.get("tab")), S(request.form.get("loai")),
+           S(request.form.get("val"))))
+    return ok()
+
+
+# ── LỌC CHUNG cho danh sách ───────────────────────────────
+def _common_filters(w, p, sdt_col):
+    g = request.args.get
+    for key, col in (("donvi", "donvi"), ("loaidt", "loaidt"),
+                     ("tinhchat", "tinhchat"), ("doituong", "doituong"),
+                     ("lucluong", "lucluong")):
+        if g(key):
+            w.append("%s=?" % col); p.append(S(g(key)))
+    if g("canbo"):
+        w.append("canbo LIKE ?"); p.append("%" + S(g("canbo")) + "%")
+    if g("kw"):
+        kw = "%" + S(g("kw")).lower() + "%"
+        w.append("(pylower(kyhieu) LIKE ? OR pylower(hoten) LIKE ? "
+                 "OR pylower(%s) LIKE ? OR pylower(noidung) LIKE ? "
+                 "OR pylower(soca) LIKE ?)" % sdt_col)
+        p.extend([kw] * 5)
+
+
+def _tk(rows):
+    tk = {}
+    for r in rows:
+        dt = r.get("doituong") or "Khác"
+        e = tk.setdefault(dt, {"sl": 0, "dts": []})
+        e["sl"] += 1
+        if r.get("hoten"):
+            e["dts"].append(r["hoten"])
+    return tk
+
+
+# ── GIÁM SÁT ──────────────────────────────────────────────
+def a_gs_list():
+    w, p = ["1=1"], []
+    tu  = date_to_ts(request.args.get("tu"))  if request.args.get("tu")  else None
+    den = date_to_ts(request.args.get("den")) if request.args.get("den") else None
+    # LỌC NGÀY — khoảng giao nhau, so CHÍNH XÁC từng ngày:
+    #   yêu cầu [ngaynhan … ngayxong] giao với điều kiện [tu … den]
+    #   → ngaynhan <= den  VÀ  ngayxong >= tu
+    if tu and den:
+        w.append("(ngaynhan > 0 AND ngayxong > 0 AND ngaynhan <= ? AND ngayxong >= ?)")
+        p.extend([den, tu])
+    elif tu:
+        w.append("(ngayxong > 0 AND ngayxong >= ?)"); p.append(tu)
+    elif den:
+        w.append("(ngaynhan > 0 AND ngaynhan <= ?)"); p.append(den)
+    _common_filters(w, p, "sdtgiamsat")
+
+    rows = db.q(
+        "SELECT g.*, "
+        "(SELECT COUNT(*) FROM gs_ketqua WHERE giamsat_id=g.id) so_kq, "
+        "(SELECT COALESCE(SUM(so_trang),0) FROM gs_ketqua WHERE giamsat_id=g.id) tong_trang "
+        "FROM giamsat g WHERE " + " AND ".join(w) +
+        " ORDER BY g.ngayxong DESC, g.id DESC", p)
+    for r in rows:
+        r["ngaynhan_f"] = ts_to_date(r["ngaynhan"])
+        r["ngayxong_f"] = ts_to_date(r["ngayxong"])
+    return ok(data=rows, tk=_tk(rows), total=len(rows))
+
+
+def a_gs_get():
+    rid = I(request.args.get("id"))
+    row = db.q1("SELECT * FROM giamsat WHERE id=?", (rid,))
+    if not row:
+        return err("Không tìm thấy")
+    row["ngaynhan_f"] = ts_to_date(row["ngaynhan"])
+    row["ngayxong_f"] = ts_to_date(row["ngayxong"])
+    row["ketqua"] = db.q("SELECT * FROM gs_ketqua WHERE giamsat_id=? ORDER BY id ASC",
+                         (rid,))
+    return ok(data=row)
+
+
+def _gs_form():
+    f = request.form.get
+    return dict(
+        kyhieu=S(f("kyhieu")), hoten=S(f("hoten")), loaidt=S(f("loaidt")),
+        tinhchat=S(f("tinhchat")), lucluong=S(f("lucluong")),
+        doituong=S(f("doituong")), soca=S(f("soca")), noidung=S(f("noidung")),
+        sdt=S(f("sdt")), ngaynhan=date_to_ts(f("ngaynhan")),
+        ngayxong=date_to_ts(f("ngayxong")), donvi=S(f("donvi")),
+        phoihop=S(f("phoihop")), canbo=S(f("canbo")), ghichu=S(f("ghichu")))
+
+
+def a_gs_add():
+    if not can_write():
+        return err("Cần đăng nhập để thêm dữ liệu")
+    d = _gs_form()
+    scan = upload_file("scan", "gs")
+
+    warns = []
+    if d["hoten"]:
+        if db.q1("SELECT id FROM giamsat WHERE pylower(TRIM(hoten))=? LIMIT 1",
+                 (d["hoten"].lower(),)):
+            warns.append("trùng họ tên")
+    if d["sdt"]:
+        if db.q1("SELECT id FROM giamsat WHERE TRIM(sdtgiamsat)=? LIMIT 1",
+                 (d["sdt"],)):
+            warns.append("trùng số điện thoại")
+
+    try:
+        nid = db.ex(
+            "INSERT INTO giamsat(kyhieu,hoten,loaidt,tinhchat,lucluong,doituong,"
+            "soca,noidung,sdtgiamsat,ngaynhan,ngayxong,donvi,doiphoihop,canbo,"
+            "ghichu,scan_file) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (d["kyhieu"], d["hoten"], d["loaidt"], d["tinhchat"], d["lucluong"],
+             d["doituong"], d["soca"], d["noidung"], d["sdt"], d["ngaynhan"],
+             d["ngayxong"], d["donvi"], d["phoihop"], d["canbo"], d["ghichu"], scan))
+    except Exception as e:
+        return err("Lỗi lưu CSDL: %s" % e)
+
+    msg = "Lưu thành công"
+    if warns:
+        msg += " (Lưu ý: " + ", ".join(warns) + ")"
+    return ok(id=nid, msg=msg, warns=warns)
+
+
+def a_gs_edit():
+    if not can_edit():
+        return err("Không có quyền sửa")
+    rid = I(request.form.get("id"))
+    d = _gs_form()
+    scan = upload_file("scan", "gs")
+    sql = ("UPDATE giamsat SET kyhieu=?,hoten=?,loaidt=?,tinhchat=?,lucluong=?,"
+           "doituong=?,soca=?,noidung=?,sdtgiamsat=?,ngaynhan=?,ngayxong=?,"
+           "donvi=?,doiphoihop=?,canbo=?,ghichu=?")
+    p = [d["kyhieu"], d["hoten"], d["loaidt"], d["tinhchat"], d["lucluong"],
+         d["doituong"], d["soca"], d["noidung"], d["sdt"], d["ngaynhan"],
+         d["ngayxong"], d["donvi"], d["phoihop"], d["canbo"], d["ghichu"]]
+    if scan:
+        sql += ",scan_file=?"; p.append(scan)
+    sql += " WHERE id=?"; p.append(rid)
+    db.ex(sql, p)
+    return ok(msg="Cập nhật thành công")
+
+
+def a_gs_del():
+    if not can_edit():
+        return err("Không có quyền xóa")
+    rid = I(request.form.get("id"))
+    row = db.q1("SELECT scan_file FROM giamsat WHERE id=?", (rid,))
+    if row:
+        delete_file(row["scan_file"])
+    for kq in db.q("SELECT file_word FROM gs_ketqua WHERE giamsat_id=?", (rid,)):
+        delete_file(kq["file_word"])
+    db.ex("DELETE FROM giamsat WHERE id=?", (rid,))
+    return ok()
+
+
+def a_gs_del_all():
+    if not is_admin():
+        return err("Chỉ tài khoản Admin mới được xóa tất cả")
+    if S(request.form.get("confirm")) != "XOA TAT CA":
+        return err("Chưa xác nhận đúng")
+    cnt = db.q1("SELECT COUNT(*) c FROM giamsat")["c"]
+    for r in db.q("SELECT scan_file FROM giamsat WHERE scan_file<>''"):
+        delete_file(r["scan_file"])
+    for r in db.q("SELECT file_word FROM gs_ketqua WHERE file_word<>''"):
+        delete_file(r["file_word"])
+    db.ex("DELETE FROM gs_ketqua")
+    db.ex("DELETE FROM giamsat")
+    db.ex("DELETE FROM sqlite_sequence WHERE name='giamsat'")
+    return ok(deleted=cnt)
+
+
+def a_gs_kq_add():
+    if not can_write():
+        return err("Cần đăng nhập")
+    fw = upload_file("file_word", "gs")
+    nid = db.ex("INSERT INTO gs_ketqua(giamsat_id,so_vb,ngay_vb,tom_tat,"
+                "file_word,so_trang) VALUES(?,?,?,?,?,?)",
+                (I(request.form.get("gid")), S(request.form.get("sovb")),
+                 S(request.form.get("ngayvb")), S(request.form.get("tomtat")),
+                 fw, I(request.form.get("sotrang"))))
+    return ok(id=nid)
+
+
+def a_gs_kq_del():
+    if not can_edit():
+        return err("Không có quyền")
+    rid = I(request.form.get("id"))
+    row = db.q1("SELECT file_word FROM gs_ketqua WHERE id=?", (rid,))
+    if row:
+        delete_file(row["file_word"])
+    db.ex("DELETE FROM gs_ketqua WHERE id=?", (rid,))
+    return ok()
+
+
+# ── XÁC MINH ──────────────────────────────────────────────
+_XEND = ("CASE WHEN ngayxong IS NOT NULL AND ngayxong<>'' "
+         "AND ngayxong NOT GLOB '*[^0-9]*' THEN CAST(ngayxong AS INTEGER) "
+         "ELSE ngaynhan END")
+
+
+def a_xm_list():
+    w, p = ["1=1"], []
+    tu  = date_to_ts(request.args.get("tu"))  if request.args.get("tu")  else None
+    den = date_to_ts(request.args.get("den")) if request.args.get("den") else None
+    # Lọc ngày giống giám sát — xác minh có ngayxong dạng chữ nên ép về số
+    if tu and den:
+        w.append("(ngaynhan > 0 AND ngaynhan <= ? AND (%s) >= ?)" % _XEND)
+        p.extend([den, tu])
+    elif tu:
+        w.append("((%s) >= ?)" % _XEND); p.append(tu)
+    elif den:
+        w.append("(ngaynhan > 0 AND ngaynhan <= ?)"); p.append(den)
+    _common_filters(w, p, "sdtxacminh")
+
+    rows = db.q(
+        "SELECT x.*, "
+        "(SELECT COUNT(*) FROM xm_ketqua WHERE xacminh_id=x.id) so_kq, "
+        "(SELECT COALESCE(SUM(so_trang),0) FROM xm_ketqua WHERE xacminh_id=x.id) tong_trang "
+        "FROM xacminh x WHERE " + " AND ".join(w) +
+        " ORDER BY x.ngaynhan DESC, x.id DESC", p)
+    for r in rows:
+        r["ngaynhan_f"] = ts_to_date(r["ngaynhan"])
+    return ok(data=rows, tk=_tk(rows), total=len(rows))
+
+
+def a_xm_get():
+    rid = I(request.args.get("id"))
+    row = db.q1("SELECT * FROM xacminh WHERE id=?", (rid,))
+    if not row:
+        return err("Không tìm thấy")
+    row["ngaynhan_f"] = ts_to_date(row["ngaynhan"])
+    row["ketqua"] = db.q("SELECT * FROM xm_ketqua WHERE xacminh_id=? ORDER BY id ASC",
+                         (rid,))
+    return ok(data=row)
+
+
+def _xm_form():
+    f = request.form.get
+    return dict(
+        kyhieu=S(f("kyhieu")), hoten=S(f("hoten")), loaidt=S(f("loaidt")),
+        tinhchat=S(f("tinhchat")), lucluong=S(f("lucluong")),
+        doituong=S(f("doituong")), soca=S(f("soca")), noidung=S(f("noidung")),
+        sdt=S(f("sdt")), ngaynhan=date_to_ts(f("ngaynhan")),
+        ngayxong=S(f("ngayxong")), donvi=S(f("donvi")),
+        phoihop=S(f("phoihop")), canbo=S(f("canbo")), ghichu=S(f("ghichu")))
+
+
+def a_xm_add():
+    if not can_write():
+        return err("Cần đăng nhập để thêm dữ liệu")
+    d = _xm_form()
+    scan = upload_file("scan", "xm")
+
+    warns = []
+    if d["hoten"]:
+        if db.q1("SELECT id FROM xacminh WHERE pylower(TRIM(hoten))=? LIMIT 1",
+                 (d["hoten"].lower(),)):
+            warns.append("trùng họ tên")
+    if d["sdt"]:
+        if db.q1("SELECT id FROM xacminh WHERE TRIM(sdtxacminh)=? LIMIT 1",
+                 (d["sdt"],)):
+            warns.append("trùng số điện thoại")
+
+    try:
+        nid = db.ex(
+            "INSERT INTO xacminh(kyhieu,hoten,loaidt,tinhchat,lucluong,doituong,"
+            "soca,noidung,sdtxacminh,ngaynhan,ngayxong,donvi,canbo,ghichu,scan_file)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (d["kyhieu"], d["hoten"], d["loaidt"], d["tinhchat"], d["lucluong"],
+             d["doituong"], d["soca"], d["noidung"], d["sdt"], d["ngaynhan"],
+             d["ngayxong"], d["donvi"], d["canbo"], d["ghichu"], scan))
+    except Exception as e:
+        return err("Lỗi lưu CSDL: %s" % e)
+
+    msg = "Lưu thành công"
+    if warns:
+        msg += " (Lưu ý: " + ", ".join(warns) + ")"
+    return ok(id=nid, msg=msg, warns=warns)
+
+
+def a_xm_edit():
+    if not can_edit():
+        return err("Không có quyền sửa")
+    rid = I(request.form.get("id"))
+    d = _xm_form()
+    scan = upload_file("scan", "xm")
+    sql = ("UPDATE xacminh SET kyhieu=?,hoten=?,loaidt=?,tinhchat=?,lucluong=?,"
+           "doituong=?,soca=?,noidung=?,sdtxacminh=?,ngaynhan=?,ngayxong=?,"
+           "donvi=?,canbo=?,ghichu=?")
+    p = [d["kyhieu"], d["hoten"], d["loaidt"], d["tinhchat"], d["lucluong"],
+         d["doituong"], d["soca"], d["noidung"], d["sdt"], d["ngaynhan"],
+         d["ngayxong"], d["donvi"], d["canbo"], d["ghichu"]]
+    if scan:
+        sql += ",scan_file=?"; p.append(scan)
+    sql += " WHERE id=?"; p.append(rid)
+    db.ex(sql, p)
+    return ok(msg="Cập nhật thành công")
+
+
+def a_xm_del():
+    if not can_edit():
+        return err("Không có quyền xóa")
+    rid = I(request.form.get("id"))
+    row = db.q1("SELECT scan_file FROM xacminh WHERE id=?", (rid,))
+    if row:
+        delete_file(row["scan_file"])
+    for kq in db.q("SELECT file_word FROM xm_ketqua WHERE xacminh_id=?", (rid,)):
+        delete_file(kq["file_word"])
+    db.ex("DELETE FROM xacminh WHERE id=?", (rid,))
+    return ok()
+
+
+def a_xm_del_all():
+    if not is_admin():
+        return err("Chỉ tài khoản Admin mới được xóa tất cả")
+    if S(request.form.get("confirm")) != "XOA TAT CA":
+        return err("Chưa xác nhận đúng")
+    cnt = db.q1("SELECT COUNT(*) c FROM xacminh")["c"]
+    for r in db.q("SELECT scan_file FROM xacminh WHERE scan_file<>''"):
+        delete_file(r["scan_file"])
+    for r in db.q("SELECT file_word FROM xm_ketqua WHERE file_word<>''"):
+        delete_file(r["file_word"])
+    db.ex("DELETE FROM xm_ketqua")
+    db.ex("DELETE FROM xacminh")
+    db.ex("DELETE FROM sqlite_sequence WHERE name='xacminh'")
+    return ok(deleted=cnt)
+
+
+def a_xm_kq_add():
+    if not can_write():
+        return err("Cần đăng nhập")
+    fw = upload_file("file_word", "xm")
+    nid = db.ex("INSERT INTO xm_ketqua(xacminh_id,so_vb,ngay_vb,tom_tat,"
+                "file_word,so_trang) VALUES(?,?,?,?,?,?)",
+                (I(request.form.get("xid")), S(request.form.get("sovb")),
+                 S(request.form.get("ngayvb")), S(request.form.get("tomtat")),
+                 fw, I(request.form.get("sotrang"))))
+    return ok(id=nid)
+
+
+def a_xm_kq_del():
+    if not can_edit():
+        return err("Không có quyền")
+    rid = I(request.form.get("id"))
+    row = db.q1("SELECT file_word FROM xm_ketqua WHERE id=?", (rid,))
+    if row:
+        delete_file(row["file_word"])
+    db.ex("DELETE FROM xm_ketqua WHERE id=?", (rid,))
+    return ok()
+
+
+# ══════════════════════════════════════════════════════════
+#  ĐỌC FILE NHẬP HÀNG LOẠT
+# ══════════════════════════════════════════════════════════
+def _sid():
+    if "sid" not in session:
+        session["sid"] = os.urandom(12).hex()
+    return session["sid"]
+
+
+def a_parse_import():
+    if not can_write():
+        return err("Cần đăng nhập")
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return err("Chưa chọn file")
+
+    ext = os.path.splitext(f.filename)[1].lower().lstrip(".")
+    allowed = ["csv", "xlsx", "xls", "docx", "doc"]
+    if ext not in allowed:
+        return err("Định dạng không hỗ trợ. Chỉ nhận: " + ", ".join(allowed))
+
+    import tempfile
+    tmp = os.path.join(tempfile.gettempdir(),
+                       "imp_%d_%d.%s" % (int(time.time()),
+                                         random.randint(1000, 9999), ext))
+    f.save(tmp)
+    try:
+        arr = ir.read_file(tmp, ext)
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+    if not arr or len(arr) < 2:
+        return err("File rỗng hoặc không đọc được bảng dữ liệu. "
+                   "Nếu là .xls/.doc cũ cần cài LibreOffice, "
+                   "hoặc lưu lại thành .xlsx/.csv.")
+
+    # Dòng tiêu đề
+    h_idx = 0
+    for n in range(min(len(arr), 6)):
+        joined = ir.strip_vn(" ".join(str(c) for c in arr[n]))
+        if "ho ten" in joined or "ky hieu" in joined or "stt" in joined:
+            h_idx = n
+            break
+
+    tab = "xm" if S(request.form.get("tab")) == "xm" else "gs"
+    map_fn = ir.map_header_xm if tab == "xm" else ir.map_header
+    headers = [map_fn(h) for h in arr[h_idx]]
+
+    rows = []
+    for n in range(h_idx + 1, len(arr)):
+        r = arr[n]
+        if all(str(c).strip() == "" for c in r):
+            continue
+        obj = {}
+        for idx, key in enumerate(headers):
+            if key and key != "stt":
+                cell = str(r[idx]) if idx < len(r) and r[idx] is not None else ""
+                cell = cell.replace("\u00a0", " ")
+                obj[key] = re.sub(r"\s+", " ", cell).strip()
+
+        if "ngaynhan" in obj:
+            obj["ngaynhan"] = ir.excel_date(obj["ngaynhan"])
+        if "ngayxong" in obj:
+            v = obj["ngayxong"]
+            # Xác minh: cột "Ngày BĐ-KT" là khoảng thời gian dạng chữ
+            obj["ngayxong"] = v if (tab == "xm" and re.search(r"[-–]|đến", v)) \
+                else ir.excel_date(v)
+        if "doituong" in obj:
+            obj["doituong"] = ir.map_doituong(obj["doituong"])
+        obj["lucluong"] = ir.detect_lucluong(
+            obj.get("donvi", ""), obj.get("lucluong", ""),
+            obj.get("tinhchat", ""), obj.get("doituong", ""))
+        obj.setdefault("soqd", "")
+
+        if not obj.get("kyhieu") and not obj.get("hoten") and not obj.get("sdt"):
+            continue
+        for k, v in list(obj.items()):
+            obj[k] = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", "", str(v))
+        rows.append(obj)
+
+    with _import_lock:
+        _import_store[_sid()] = rows
+
+    return ok(rows=rows[:50], count=len(rows), preview_only=len(rows) > 50)
+
+
+def _take_import_rows():
+    with _import_lock:
+        rows = _import_store.pop(_sid(), None)
+    if not rows:
+        try:
+            rows = json.loads(request.form.get("rows") or "[]")
+        except ValueError:
+            rows = []
+    return rows if isinstance(rows, list) else []
+
+
+def a_gs_import():
+    if not can_write():
+        return err("Cần đăng nhập để nhập dữ liệu")
+    rows = _take_import_rows()
+    added = skipped = 0
+    for r in rows:
+        hoten = S(r.get("hoten")); sdt = S(r.get("sdt"))
+        ngaynhan = date_to_ts(r.get("ngaynhan"))
+        ngayxong = date_to_ts(r.get("ngayxong"))
+        key = ir.norm_kyhieu(r.get("kyhieu"))
+
+        # Trùng khi CẢ 5 giống: số công văn + họ tên + SĐT + ngày BĐ + ngày KT
+        dup = False
+        for ex_ in db.q("SELECT kyhieu FROM giamsat WHERE pylower(TRIM(hoten))=? "
+                        "AND TRIM(sdtgiamsat)=? AND ngaynhan=? AND ngayxong=?",
+                        (hoten.lower(), sdt, ngaynhan, ngayxong)):
+            if ir.norm_kyhieu(ex_["kyhieu"]) == key:
+                dup = True
+                break
+        if dup:
+            skipped += 1
+            continue
+
+        db.ex("INSERT INTO giamsat(kyhieu,hoten,loaidt,tinhchat,lucluong,doituong,"
+              "soca,soqd,noidung,sdtgiamsat,ngaynhan,ngayxong,donvi,doiphoihop,"
+              "canbo,ghichu) VALUES(?,?,'',?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (S(r.get("kyhieu")), hoten, S(r.get("tinhchat")), S(r.get("lucluong")),
+               S(r.get("doituong")), S(r.get("soca")), S(r.get("soqd")),
+               S(r.get("noidung")), sdt, ngaynhan, ngayxong, S(r.get("donvi")),
+               S(r.get("phoihop")), S(r.get("canbo")), S(r.get("ghichu"))))
+        added += 1
+    return ok(added=added, skipped=skipped)
+
+
+def a_xm_import():
+    if not can_write():
+        return err("Cần đăng nhập để nhập dữ liệu")
+    rows = _take_import_rows()
+    added = skipped = 0
+    for r in rows:
+        hoten = S(r.get("hoten")); sdt = S(r.get("sdt"))
+        ngaynhan = date_to_ts(r.get("ngaynhan"))
+        ngayxong = S(r.get("ngayxong"))       # lưu nguyên dạng chữ
+        key = ir.norm_kyhieu(r.get("kyhieu"))
+
+        dup = False
+        for ex_ in db.q("SELECT kyhieu FROM xacminh WHERE pylower(TRIM(hoten))=? "
+                        "AND TRIM(sdtxacminh)=? AND ngaynhan=? AND TRIM(ngayxong)=?",
+                        (hoten.lower(), sdt, ngaynhan, ngayxong)):
+            if ir.norm_kyhieu(ex_["kyhieu"]) == key:
+                dup = True
+                break
+        if dup:
+            skipped += 1
+            continue
+
+        db.ex("INSERT INTO xacminh(kyhieu,hoten,loaidt,tinhchat,lucluong,doituong,"
+              "soca,soqd,noidung,sdtxacminh,ngaynhan,ngayxong,donvi,canbo,ghichu)"
+              " VALUES(?,?,'',?,?,?,?,?,?,?,?,?,?,?,?)",
+              (S(r.get("kyhieu")), hoten, S(r.get("tinhchat")), S(r.get("lucluong")),
+               S(r.get("doituong")), S(r.get("soca")), S(r.get("soqd")),
+               S(r.get("noidung")), sdt, ngaynhan, ngayxong, S(r.get("donvi")),
+               S(r.get("canbo")), S(r.get("ghichu"))))
+        added += 1
+    return ok(added=added, skipped=skipped)
+
+
+_ACTIONS = {
+    "dm_all": a_dm_all, "dm_add": a_dm_add, "dm_del": a_dm_del,
+    "gs_list": a_gs_list, "gs_get": a_gs_get, "gs_add": a_gs_add,
+    "gs_edit": a_gs_edit, "gs_del": a_gs_del, "gs_del_all": a_gs_del_all,
+    "gs_kq_add": a_gs_kq_add, "gs_kq_del": a_gs_kq_del,
+    "xm_list": a_xm_list, "xm_get": a_xm_get, "xm_add": a_xm_add,
+    "xm_edit": a_xm_edit, "xm_del": a_xm_del, "xm_del_all": a_xm_del_all,
+    "xm_kq_add": a_xm_kq_add, "xm_kq_del": a_xm_kq_del,
+    "parse_import": a_parse_import,
+    "gs_import": a_gs_import, "xm_import": a_xm_import,
+}

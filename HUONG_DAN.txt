@@ -1,0 +1,37 @@
+════════════════════════════════════════════════════════════════
+  HỆ THỐNG GIÁM SÁT & XÁC MINH — BẢN CHẠY EXE, DÙNG CHUNG QUA LAN
+════════════════════════════════════════════════════════════════
+
+MÁY CHỦ (chỉ 1 máy)
+  1. Chạy QLYC_Server.exe
+  2. Lần đầu: chép MÃ MÁY gửi đi lấy MÃ MỞ KHÓA, dán vào, bấm Kích hoạt
+  3. Bấm "Chọn…" để chọn THƯ MỤC LƯU DỮ LIỆU
+     (cơ sở dữ liệu và toàn bộ file YC đính kèm nằm trong thư mục này)
+  4. Bấm "Khởi động máy chủ" — cửa sổ sẽ hiện 2 địa chỉ
+  5. Giữ cửa sổ mở trong lúc mọi người đang dùng
+  Lần sau mở lên app tự chạy thẳng, không phải làm lại.
+
+CÁC MÁY KHÁC TRONG LAN
+  Mở trình duyệt, gõ địa chỉ máy chủ hiện ra, ví dụ:  http://10.71.5.20:8080
+  Không cần cài gì trên máy đó.
+
+ĐĂNG NHẬP
+  Tài khoản quản trị:  Doi1  /  minh1979
+
+CHUYỂN SANG MÁY KHÁC
+  Copy thư mục dữ liệu + file QLYC_Server.exe sang máy mới, chạy và
+  chọn lại đúng thư mục đó.
+
+SAO LƯU
+  Copy cả thư mục dữ liệu (trong đó có qlyc.db và thư mục uploads).
+
+ĐỌC FILE SCAN (không bắt buộc)
+  Muốn đọc file scan PDF/ảnh thì máy chủ cần cài:
+    - Tesseract OCR  + gói tiếng Việt vie.traineddata
+    - Ghostscript
+  File Word (.docx) và PDF xuất từ Word đọc được ngay, không cần cài gì.
+  File .xls và .doc cũ cần LibreOffice.
+
+NẾU MÁY KHÁC KHÔNG VÀO ĐƯỢC
+  Trên máy chủ, mở Windows Defender Firewall → Allow an app →
+  cho phép QLYC_Server.exe ở mạng Private.
