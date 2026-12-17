@@ -725,7 +725,10 @@ table tbody tr:hover td{background:#f5f8ff;}
               <p>Nhấn để chọn file <b>Excel (.xlsx/.xls)</b>, <b>Word (.docx/.doc)</b> hoặc <b>CSV</b></p>
               <small>File phải có các cột: STT, Ký hiệu, Họ tên, SĐT xác minh, Loại đối tượng, Mã chuyên án,
                 Nội dung vụ việc, Tính chất, Ngày bắt đầu, Ngày kết thúc, Đơn vị yêu cầu,
-                Trinh sát phối hợp, Cán bộ thực hiện, Kết quả thực hiện</small>
+                Trinh sát phối hợp, Cán bộ thực hiện, Kết quả thực hiện<br>
+                <b>Hoặc mẫu mới:</b> Số yêu cầu, Ngày yêu cầu, Đơn vị, Tên đối tượng, Năm sinh,
+                Số thuê bao/IMEI, Vụ việc, Loại đối tượng, Tính chất, Bí số chuyên án,
+                Thời gian thực hiện yêu cầu (dd/mm/yyyy-dd/mm/yyyy)</small>
             </div>
             <div class="ocr-status" id="xm-imp-status"></div>
             <div id="xm-imp-preview"></div>
@@ -744,6 +747,8 @@ table tbody tr:hover td{background:#f5f8ff;}
                 </div>
                 <div class="ffile" id="xm-scan-cur"></div>
               </div>
+              <div class="frow"><label>Ngày Yêu Cầu</label><input type="text" id="xm-ngayyc" placeholder="dd/mm/yyyy"></div>
+              <div class="frow"><label>Năm Sinh</label><input type="text" id="xm-namsinh" placeholder="VD: 1985"></div>
               <div class="frow f2"><label>Họ Tên Đối Tượng</label><input type="text" id="xm-hoten" placeholder="Họ và tên đối tượng..."></div>
               <div class="frow f2"><label>SĐT Xác Minh <small style="color:#8a9ab8">(nhiều số dùng dấu ; )</small></label><input type="text" id="xm-sdt" placeholder="0901234567; 0907654321..."></div>
               <div class="frow"><label>Loại Điện Thoại</label><select id="xm-loaidt"><option value="">-- Chọn --</option></select></div>
@@ -840,8 +845,8 @@ table tbody tr:hover td{background:#f5f8ff;}
             </div>
             <div class="ffile" id="e-scan-cur"></div>
           </div>
-          <div class="frow e-gsonly"><label>Ngày Yêu Cầu</label><input type="text" id="e-ngayyc" placeholder="dd/mm/yyyy"></div>
-          <div class="frow e-gsonly"><label>Năm Sinh</label><input type="text" id="e-namsinh"></div>
+          <div class="frow"><label>Ngày Yêu Cầu</label><input type="text" id="e-ngayyc" placeholder="dd/mm/yyyy"></div>
+          <div class="frow"><label>Năm Sinh</label><input type="text" id="e-namsinh"></div>
           <div class="frow f2"><label>Họ Tên</label><input type="text" id="e-hoten"></div>
           <div class="frow"><label>Loại ĐT</label><select id="e-loaidt"><option value="">--</option></select></div>
           <div class="frow"><label>Tính Chất</label><select id="e-tinhchat"><option value="">--</option></select></div>
@@ -1532,7 +1537,7 @@ function gsSearchClear() {
 // XÁC MINH — NHẬP
 // ─────────────────────────────────────────────────
 function xmReset() {
-  ['kyhieu','hoten','soca','noidung','sdt','ngaynhan','ngayxong','phoihop','canbo','ghichu'].forEach(f=>setVal('xm-'+f,''));
+  ['kyhieu','hoten','soca','noidung','sdt','ngaynhan','ngayxong','phoihop','canbo','ghichu','ngayyc','namsinh'].forEach(f=>setVal('xm-'+f,''));
   ['loaidt','tinhchat','doituong','donvi','lucluong'].forEach(f=>setVal('xm-'+f,''));
   $('xm-scan').value=''; $('xm-scan-cur').textContent='';
   $('xm-eid').value='';  $('xm-fmsg').className='fmsg'; $('xm-fmsg').textContent='';
@@ -1547,7 +1552,8 @@ async function xmSave() {
     ngaynhan:val('xm-ngaynhan'), ngayxong:val('xm-ngayxong'),
     lucluong:val('xm-lucluong'),
     donvi:val('xm-donvi'), phoihop:val('xm-phoihop'),
-    canbo:val('xm-canbo'), ghichu:val('xm-ghichu')};
+    canbo:val('xm-canbo'), ghichu:val('xm-ghichu'),
+    ngayyc:val('xm-ngayyc'), namsinh:val('xm-namsinh')};
   const files = {scan: $('xm-scan').files[0]};
   const d = await POST(action, data, files);
   if (d.ok) {
@@ -2037,8 +2043,7 @@ async function openEdit(tab, id, goKQ) {
   $('edit-title').textContent = (isGs?'📡 GS':'🔎 XM') + ' — ' + (r.kyhieu||'#'+id) + ' — ' + (r.hoten||'');
 
   setVal('e-kyhieu', r.kyhieu); setVal('e-hoten', r.hoten);
-  setVal('e-ngayyc', isGs ? (r.ngayyc||'') : ''); setVal('e-namsinh', isGs ? (r.namsinh||'') : '');
-  document.querySelectorAll('.e-gsonly').forEach(el => el.style.display = isGs ? '' : 'none');
+  setVal('e-ngayyc', r.ngayyc||''); setVal('e-namsinh', r.namsinh||'');
   setVal('e-loaidt', r.loaidt); setVal('e-tinhchat', r.tinhchat);
   setVal('e-doituong', r.doituong); setVal('e-soca', r.soca);
   setVal('e-noidung', r.noidung);

@@ -80,6 +80,8 @@ def start_server(data_dir, port, on_ready=None):
     # Mẫu Excel mới: Ngày yêu cầu + Năm sinh (giám sát)
     db.ensure_column("giamsat", "ngayyc", "TEXT")
     db.ensure_column("giamsat", "namsinh", "TEXT")
+    db.ensure_column("xacminh", "ngayyc", "TEXT")
+    db.ensure_column("xacminh", "namsinh", "TEXT")
 
     app = api.create_app(paths)
 

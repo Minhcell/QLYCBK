@@ -573,7 +573,8 @@ def _xm_form():
         doituong=S(f("doituong")), soca=S(f("soca")), noidung=S(f("noidung")),
         sdt=S(f("sdt")), ngaynhan=date_to_ts(f("ngaynhan")),
         ngayxong=S(f("ngayxong")), donvi=S(f("donvi")),
-        phoihop=S(f("phoihop")), canbo=S(f("canbo")), ghichu=S(f("ghichu")))
+        phoihop=S(f("phoihop")), canbo=S(f("canbo")), ghichu=S(f("ghichu")),
+        ngayyc=S(f("ngayyc")), namsinh=S(f("namsinh")))
 
 
 def a_xm_add():
@@ -595,11 +596,13 @@ def a_xm_add():
     try:
         nid = db.ex(
             "INSERT INTO xacminh(kyhieu,hoten,loaidt,tinhchat,lucluong,doituong,"
-            "soca,noidung,sdtxacminh,ngaynhan,ngayxong,donvi,canbo,ghichu,scan_file)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "soca,noidung,sdtxacminh,ngaynhan,ngayxong,donvi,canbo,ghichu,scan_file,"
+            "ngayyc,namsinh)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (d["kyhieu"], d["hoten"], d["loaidt"], d["tinhchat"], d["lucluong"],
              d["doituong"], d["soca"], d["noidung"], d["sdt"], d["ngaynhan"],
-             d["ngayxong"], d["donvi"], d["canbo"], d["ghichu"], scan))
+             d["ngayxong"], d["donvi"], d["canbo"], d["ghichu"], scan,
+             d["ngayyc"], d["namsinh"]))
     except Exception as e:
         return err("Lỗi lưu CSDL: %s" % e)
 
@@ -617,10 +620,11 @@ def a_xm_edit():
     scan = upload_file("scan", "xm")
     sql = ("UPDATE xacminh SET kyhieu=?,hoten=?,loaidt=?,tinhchat=?,lucluong=?,"
            "doituong=?,soca=?,noidung=?,sdtxacminh=?,ngaynhan=?,ngayxong=?,"
-           "donvi=?,canbo=?,ghichu=?")
+           "donvi=?,canbo=?,ghichu=?,ngayyc=?,namsinh=?")
     p = [d["kyhieu"], d["hoten"], d["loaidt"], d["tinhchat"], d["lucluong"],
          d["doituong"], d["soca"], d["noidung"], d["sdt"], d["ngaynhan"],
-         d["ngayxong"], d["donvi"], d["canbo"], d["ghichu"]]
+         d["ngayxong"], d["donvi"], d["canbo"], d["ghichu"],
+         d["ngayyc"], d["namsinh"]]
     if scan:
         sql += ",scan_file=?"; p.append(scan)
     sql += " WHERE id=?"; p.append(rid)
@@ -751,7 +755,8 @@ def a_parse_import():
             if bd and not obj.get("ngaynhan"):
                 obj["ngaynhan"] = bd
             if kt and not obj.get("ngayxong"):
-                obj["ngayxong"] = kt
+                # Xác minh: ô "Ngày BĐ - KT" giữ dạng khoảng "bd-kt"
+                obj["ngayxong"] = (bd + "-" + kt) if (tab == "xm" and bd) else kt
         if "ngayyc" in obj:
             obj["ngayyc"] = ir.excel_date(obj["ngayyc"])
         if "namsinh" in obj:
@@ -851,12 +856,14 @@ def a_xm_import():
             continue
 
         db.ex("INSERT INTO xacminh(kyhieu,hoten,loaidt,tinhchat,lucluong,doituong,"
-              "soca,soqd,noidung,sdtxacminh,ngaynhan,ngayxong,donvi,canbo,ghichu)"
-              " VALUES(?,?,'',?,?,?,?,?,?,?,?,?,?,?,?)",
+              "soca,soqd,noidung,sdtxacminh,ngaynhan,ngayxong,donvi,canbo,ghichu,"
+              "ngayyc,namsinh)"
+              " VALUES(?,?,'',?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
               (S(r.get("kyhieu")), hoten, S(r.get("tinhchat")), S(r.get("lucluong")),
                S(r.get("doituong")), S(r.get("soca")), S(r.get("soqd")),
                S(r.get("noidung")), sdt, ngaynhan, ngayxong, S(r.get("donvi")),
-               S(r.get("canbo")), S(r.get("ghichu"))))
+               S(r.get("canbo")), S(r.get("ghichu")),
+               S(r.get("ngayyc")), S(r.get("namsinh"))))
         added += 1
     return ok(added=added, skipped=skipped)
 

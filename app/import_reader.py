@@ -279,6 +279,16 @@ def map_header_xm(h):
     if t == "":
         return None
     if re.search(r"^stt$|^so tt|thu tu", t):                   return "stt"
+    # ── Mẫu Excel mới (giống giám sát) ──
+    if re.search(r"thoi gian thuc hien|thoi gian yeu cau|thoi han thuc hien", t):
+        return "thoigian"
+    if re.search(r"ngay yeu cau|ngay yc", t):                  return "ngayyc"
+    if re.search(r"so yeu cau", t):                             return "kyhieu"
+    if re.search(r"nam sinh|ngay sinh", t):                     return "namsinh"
+    if re.search(r"thue bao|imei", t):                          return "sdt"
+    if re.search(r"bi so", t):                                  return "soca"
+    if re.search(r"vu viec", t) and not re.search(r"ma ca|chuyen an|so ho so", t):
+        return "noidung"
     if re.search(r"ky hieu|kyhieu|so yc|so cong van", t):       return "kyhieu"
     if re.search(r"ho ten|hoten|ho va ten|ten doi tuong", t):   return "hoten"
     if re.search(r"loai doi tuong|loai dt|^doi tuong", t):      return "doituong"
