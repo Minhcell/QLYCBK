@@ -157,9 +157,14 @@ def run_gui():
     e_mid = tk.Entry(r1, font=("Consolas", 12)); e_mid.pack(side="left", fill="x", expand=True)
     e_mid.insert(0, mid); e_mid.config(state="readonly")
     tk.Button(r1, text="Chép", width=7,
-              command=lambda: (root.clipboard_clear(), root.clipboard_append(mid),
+              command=lambda: (root.clipboard_clear(), root.clipboard_append(e_mid.get()),
                                messagebox.showinfo(APP_NAME, "Đã chép mã máy."))
               ).pack(side="left", padx=(6, 0))
+
+    def refresh_mid():
+        e_mid.config(state="normal"); e_mid.delete(0, "end")
+        e_mid.insert(0, activation.device_code_show(CFG_DIR))
+        e_mid.config(state="readonly")
 
     tk.Label(f_lic, text="Mã mở khóa:", font=("Segoe UI", 9), fg="#334155",
              anchor="w").pack(fill="x")
@@ -209,14 +214,28 @@ def run_gui():
     tk.Button(r5, text="⬇  Ẩn cửa sổ", width=14,
               command=lambda: hide_window()).pack(side="left", padx=(8, 0))
 
+    r6 = tk.Frame(f_conn)
+    r6.pack(side="bottom", fill="x", pady=(10, 0))
+    btn_unlic = tk.Button(r6, text="🔓  Gỡ kích hoạt", width=16, fg="#b91c1c",
+                          command=lambda: do_deactivate())
+    if activation.gate_on():
+        btn_unlic.pack(side="right")
+
     # ══ Chuyển qua lại giữa hai bước ══════════════════════
-    def show_lic():
+    def show_lic(reason=None):
+        refresh_mid()
         f_conn.pack_forget()
         f_lic.pack(fill="both", expand=True)
         sub.config(text="Bước 1 — kích hoạt phần mềm trên máy này")
         root.geometry("540x300")
-        if was_expired:
-            lbl_lic.config(text="⏰ Mã đã hết hạn. Gửi MÃ MÁY MỚI ở trên để xin gia hạn.",
+        if reason is None:
+            reason = "expired" if was_expired else "new"
+        if reason == "expired":
+            lbl_lic.config(text="⏰ Đã hết hạn. Vui lòng nhập mã gia hạn "
+                                "(gửi MÃ MÁY MỚI ở trên để lấy mã).",
+                           fg="#b45309")
+        elif reason == "removed":
+            lbl_lic.config(text="🔓 Đã gỡ kích hoạt. Gửi MÃ MÁY MỚI ở trên để lấy mã mở khóa.",
                            fg="#b45309")
         else:
             lbl_lic.config(text="⚠️ Máy này chưa kích hoạt. Gửi mã máy ở trên để lấy mã mở khóa.",
@@ -226,7 +245,49 @@ def run_gui():
         f_lic.pack_forget()
         f_conn.pack(fill="both", expand=True)
         sub.config(text="Máy chủ nội bộ — các máy khác truy cập qua LAN")
-        root.geometry("540x330")
+        root.geometry("540x460" if st["running"] else "540x370")
+
+    def set_lock(on):
+        """Khóa / mở khóa mọi máy truy cập (nếu máy chủ đang chạy)."""
+        try:
+            import api as _api
+            _api.LOCK["on"] = bool(on)
+        except Exception:
+            pass
+
+    def do_deactivate():
+        nonlocal activated, exp_ts, was_expired
+        if not messagebox.askyesno(
+                APP_NAME,
+                "Gỡ kích hoạt phần mềm trên máy này?\n\n"
+                "• Các máy trong LAN sẽ không vào được nữa.\n"
+                "• Mã mở khóa cũ không dùng lại được — phải gửi MÃ MÁY MỚI\n"
+                "  để lấy mã mở khóa mới.\n\n"
+                "Dữ liệu không bị xóa."):
+            return
+        activation.deactivate(CFG_DIR)
+        activated, exp_ts, was_expired = False, 0, False
+        set_lock(True)
+        show_lic("removed")
+
+    def check_expiry():
+        """Kiểm tra hạn dùng mỗi 30 giây trong lúc chạy."""
+        nonlocal activated, exp_ts, was_expired
+        try:
+            if activated and activation.gate_on():
+                act, ets, expd = activation.status(CFG_DIR)
+                if not act:
+                    activated, exp_ts, was_expired = False, 0, True
+                    set_lock(True)
+                    show_window()
+                    show_lic("expired")
+                    messagebox.showwarning(
+                        APP_NAME,
+                        "⏰ Đã hết hạn.\n\nVui lòng nhập mã gia hạn để tiếp tục.\n"
+                        "Gửi MÃ MÁY MỚI trên cửa sổ này để lấy mã gia hạn.")
+        except Exception:
+            pass
+        root.after(30000, check_expiry)
 
     def do_activate():
         nonlocal activated, exp_ts, was_expired
@@ -236,6 +297,8 @@ def run_gui():
             return
         activation.save_code(CFG_DIR, e_code.get())
         activated, exp_ts, was_expired = activation.status(CFG_DIR)
+        set_lock(False)
+        e_code.delete(0, "end")
         messagebox.showinfo(APP_NAME, "Kích hoạt thành công.\nThời hạn: "
                             + activation.duration_text(mins)
                             + "\n\nHãy lưu lại mã mở khóa này — dùng để đặt lại "
@@ -303,7 +366,7 @@ def run_gui():
             "• Các máy khác trong LAN:  %s"
         ) % (st["url_local"], st["url_lan"]))
         r5.pack(fill="x", pady=(12, 0))
-        root.geometry("540x420")
+        root.geometry("540x460")
 
         def worker():
             try:
@@ -355,6 +418,7 @@ def run_gui():
             root.after(500, lambda: do_start(True))
     else:
         show_lic()
+    root.after(30000, check_expiry)
 
     root.mainloop()
 

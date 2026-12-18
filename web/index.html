@@ -969,6 +969,18 @@ const esc = s => s==null?'':String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')
 const val = id => ($( id ) ? $( id ).value : '') || '';
 const setVal = (id,v) => { if($(id)) $(id).value = v||''; };
 
+// Máy chủ hết hạn / gỡ kích hoạt → tải lại để hiện trang "Đã hết hạn"
+(function(){
+  const _f = window.fetch.bind(window);
+  window.fetch = async function(){
+    const r = await _f.apply(null, arguments);
+    if (r.status === 403) {
+      try { const d = await r.clone().json(); if (d && d.locked) { location.reload(); } } catch(e) {}
+    }
+    return r;
+  };
+})();
+
 async function GET(params) {
   const url = 'api.php?' + new URLSearchParams(params);
   const r = await fetch(url);

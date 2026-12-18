@@ -18,6 +18,21 @@ import import_reader as ir
 from helpers import date_to_ts, ts_to_date, s as S, i as I
 
 PATHS = {}
+# Khóa hệ thống (do cửa sổ máy chủ bật khi hết hạn hoặc gỡ kích hoạt)
+LOCK = {"on": False}
+LOCK_MSG = ("Phần mềm đã hết hạn sử dụng. Vui lòng nhập mã gia hạn "
+            "trên máy chủ để tiếp tục.")
+LOCK_PAGE = """<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">
+<title>QLYC - Đã hết hạn</title><meta http-equiv="refresh" content="30">
+<style>body{font-family:Segoe UI,Arial;background:#f1f5f9;display:flex;
+align-items:center;justify-content:center;height:100vh;margin:0}
+.b{background:#fff;border-radius:12px;padding:36px 44px;text-align:center;
+box-shadow:0 6px 24px rgba(0,0,0,.1);max-width:520px}
+h2{color:#b45309;margin:0 0 12px}p{color:#334155;line-height:1.6}</style>
+</head><body><div class="b"><h2>&#9200; Đã hết hạn</h2>
+<p>Phần mềm đã hết hạn sử dụng.<br>Vui lòng <b>nhập mã gia hạn</b> trên máy chủ
+để tiếp tục.</p><p style="font-size:13px;color:#64748b">Trang sẽ tự tải lại
+sau khi máy chủ được gia hạn.</p></div></body></html>"""
 _import_store = {}          # giữ dữ liệu file nhập của từng phiên làm việc
 _import_lock = threading.Lock()
 
@@ -101,6 +116,17 @@ def create_app(paths):
     app = Flask(__name__, static_folder=None)
     app.secret_key = _secret_key(paths)
     app.config["MAX_CONTENT_LENGTH"] = 256 * 1024 * 1024   # cho file nhập lớn
+
+    # ── Hết hạn / gỡ kích hoạt → chặn mọi truy cập ──
+    @app.before_request
+    def _lock_gate():
+        if not LOCK["on"]:
+            return None
+        from flask import request as _rq
+        p = _rq.path or "/"
+        if p.endswith(".php"):
+            return jsonify(ok=False, locked=True, msg=LOCK_MSG), 403
+        return LOCK_PAGE, 403, {"Content-Type": "text/html; charset=utf-8"}
 
     # ── Giao diện ──
     @app.route("/")

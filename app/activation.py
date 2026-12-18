@@ -250,6 +250,17 @@ def status(cfg_dir):
     return False, 0, True
 
 
+def deactivate(cfg_dir):
+    """Gỡ kích hoạt trên máy này: xóa mã đang dùng, đổi sang MÃ MÁY MỚI
+    (mã cũ không dùng lại được). Giữ mã đầu tiên để đặt lại mật khẩu admin."""
+    st = _load(cfg_dir)
+    st.pop("sig", None)
+    st.pop("start", None)
+    st["gen"] = int(st.get("gen", 0)) + 1
+    st["expired"] = False
+    _save(cfg_dir)
+
+
 def duration_text(mins):
     """Mô tả thời hạn cho dễ đọc."""
     if mins <= 0:
