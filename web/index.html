@@ -295,18 +295,19 @@ table tbody tr:hover td{background:#f5f8ff;}
 /* Hai ô "đọc file scan" và "nhập hàng loạt" gọn ở CỘT TRÁI,
    các ô nhập dữ liệu nằm bên phải lấp chỗ trống, thiếu chỗ thì tự xuống dòng */
 .ocr-row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;margin-bottom:8px;}
-.ocr-col{display:flex;flex-direction:column;gap:8px;flex:0 0 240px;max-width:100%;}
+.ocr-col{display:flex;flex-direction:column;gap:6px;flex:0 0 175px;max-width:100%;}
 .ocr-zone{background:linear-gradient(135deg,#e8eaf6,#f3e5f5);
-  border:1px dashed #9fa8da;border-radius:7px;padding:7px 9px;
+  border:1px dashed #9fa8da;border-radius:6px;padding:4px 6px;
   margin-bottom:0;position:relative;width:100%;}
-.ocr-zone h4{font-size:10px;font-weight:800;color:#283593;
-  text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px;}
-.ocr-droparea{border:1px dashed #b39ddb;border-radius:6px;padding:7px 8px;
+.ocr-zone h4{font-size:9px;font-weight:800;color:#283593;
+  text-transform:uppercase;letter-spacing:.2px;margin-bottom:3px;line-height:1.25;}
+.ocr-droparea{border:1px dashed #b39ddb;border-radius:5px;padding:3px 6px;
+  display:flex;align-items:center;justify-content:center;gap:5px;
   text-align:center;cursor:pointer;transition:.2s;background:rgba(255,255,255,.6);}
 .ocr-droparea:hover,.ocr-droparea.drag{border-color:#5c6bc0;background:rgba(232,234,246,.8);}
 .ocr-droparea input[type=file]{display:none;}
-.ocr-droparea .ocr-icon{font-size:16px;margin-bottom:2px;}
-.ocr-droparea p{font-size:10.5px;color:#5c6bc0;font-weight:600;margin:0;line-height:1.3;}
+.ocr-droparea .ocr-icon{font-size:13px;margin:0;}
+.ocr-droparea p{font-size:10px;color:#5c6bc0;font-weight:600;margin:0;line-height:1.25;}
 .ocr-droparea small{font-size:9px;color:#9e9e9e;display:block;margin-top:2px;line-height:1.25;}
 .ocr-status{margin-top:5px;font-size:10.5px;padding:4px 7px;border-radius:4px;display:none;}
 .ocr-status.show{display:block;}
@@ -380,6 +381,40 @@ table tbody tr:hover td{background:#f5f8ff;}
 .luc-an{background:#c5cae9;color:#283593;}
 .luc-cs{background:#c8e6c9;color:#1b5e20;}
 
+
+/* ═══ GIAO DIỆN GỌN — khung kết quả rộng, xem được nhiều yêu cầu ═══ */
+.form-zone{padding:6px 12px;}
+.form-scroll{max-height:24vh;}
+.fgrid{gap:4px 8px;}
+.frow label{font-size:10.5px;margin-bottom:1px;}
+.frow input,.frow select,.frow textarea{padding:3px 7px;font-size:12px;border-width:1px;border-radius:5px;}
+.frow input[type=file]{padding:1px 4px;}
+.fbtns{margin-top:5px;gap:6px;}
+.fbtns .btn{padding:4px 12px;font-size:11.5px;}
+.form-zone.collapsed{display:none;}
+.btn-togform{margin-left:auto;align-self:center;margin-right:10px;padding:3px 10px;font-size:11px;
+  border:1px solid #c7d3e6;border-radius:5px;background:#fff;color:#1558b0;cursor:pointer;font-weight:600;}
+.btn-togform:hover{background:#eaf1fc;}
+.list-zone{padding:4px 12px 6px;}
+.list-zone .tinfo{padding:2px 2px 4px;font-size:11.5px;}
+.list-zone table{font-size:11.5px;}
+.list-zone table thead th{padding:5px 6px;font-size:10.5px;}
+.list-zone table tbody td{padding:3px 6px;white-space:nowrap;vertical-align:middle;line-height:1.3;}
+.list-zone table tbody td[title]{max-width:150px;overflow:hidden;text-overflow:ellipsis;}
+.list-zone table tbody td,.list-zone table thead th{padding-left:5px;padding-right:5px;}
+.list-zone table tbody td[style*="min-width:120px"]{min-width:0!important;}
+.list-zone .han-ok small{display:none;}
+.list-zone table tbody tr:nth-child(even) td{background:#fafcff;}
+.list-zone table tbody tr:hover td{background:#eef4ff;}
+.list-zone table tbody td div{flex-wrap:nowrap!important;}
+.list-zone .han-ok br,.list-zone .han-soon br{display:none;}
+.list-zone .han-ok small,.list-zone .han-soon small{margin-left:4px;}
+.list-zone .bdg,.list-zone .luc-badge{white-space:nowrap;}
+.list-zone td .btn-xs{padding:1px 5px;font-size:11px;}
+/* Nút "Xóa tất cả" nằm cùng dòng với "Có … yêu cầu" cho đỡ tốn một dòng */
+.split{position:relative;}
+.split > [id$="-delall-zone"]{position:relative;height:0;margin:0!important;z-index:6;}
+.split > [id$="-delall-zone"] .btn{position:absolute;right:14px;top:3px;padding:2px 8px!important;font-size:10.5px!important;}
 </style>
 </head>
 <body>
@@ -522,6 +557,7 @@ table tbody tr:hover td{background:#f5f8ff;}
       <button class="stab" id="stab-gs-nhap"    onclick="gotoSub('gs','nhap')">✏️ Nhập Yêu Cầu</button>
       <button class="stab" id="stab-gs-thongke" onclick="gotoSub('gs','thongke')">📊 Thống Kê <span class="sbadge" id="sbadge-gs">0</span></button>
       <button class="stab" id="stab-gs-danhmuc" onclick="gotoSub('gs','danhmuc')">⚙️ Danh Mục</button>
+      <button class="btn-togform" id="togform-gs" onclick="toggleForm('gs')" title="Ẩn ô nhập để xem được nhiều yêu cầu hơn">⬆ Ẩn ô nhập</button>
     </div>
 
     <!-- Nhập -->
@@ -534,7 +570,7 @@ table tbody tr:hover td{background:#f5f8ff;}
           <div class="ocr-col">
           <!-- OCR AUTO-FILL -->
           <div class="ocr-zone" id="gs-ocr-zone">
-            <h4>🤖 Đọc File Scan Tự Động Điền Thông Tin</h4>
+            <h4>🤖 Đọc scan tự điền</h4>
             <div class="ocr-droparea" id="gs-ocr-drop"
               onclick="document.getElementById('gs-ocr-file').click()"
               ondragover="ocrDrag(event,'gs')"
@@ -543,8 +579,7 @@ table tbody tr:hover td{background:#f5f8ff;}
               <input type="file" id="gs-ocr-file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
                 onchange="ocrProcess('gs',this.files[0])">
               <div class="ocr-icon">📄</div>
-              <p>Nhấn vào đây hoặc kéo thả file scan YC vào đây</p>
-              <small>Hỗ trợ PDF scan, JPG, PNG, Word (.doc/.docx) — Tự động đọc và điền thông tin</small>
+              <p>Chọn / kéo thả file</p>
             </div>
             <div class="ocr-status" id="gs-ocr-status"></div>
             <div class="ocr-not-installed" id="gs-ocr-guide">
@@ -568,19 +603,13 @@ table tbody tr:hover td{background:#f5f8ff;}
 
           <!-- IMPORT HÀNG LOẠT TỪ EXCEL/WORD -->
           <div class="ocr-zone" id="gs-imp-zone" style="border-color:#16a34a;background:#f0fdf4;">
-            <h4>📊 Nhập Hàng Loạt Từ File Excel / Word</h4>
+            <h4>📊 Nhập hàng loạt</h4>
             <div class="ocr-droparea" id="gs-imp-drop" style="border-color:#16a34a;"
               onclick="document.getElementById('gs-imp-file').click()">
               <input type="file" id="gs-imp-file" accept=".xlsx,.xls,.csv,.docx,.doc"
                 onchange="impProcess('gs',this.files[0])">
               <div class="ocr-icon">📋</div>
-              <p>Nhấn để chọn file <b>Excel (.xlsx/.xls)</b>, <b>Word (.docx/.doc)</b> hoặc <b>CSV</b></p>
-              <small>File phải có các cột: STT, Ký hiệu, Họ tên, SĐT giám sát, Loại đối tượng, Mã chuyên án,
-                Nội dung vụ việc, Tính chất, Ngày bắt đầu, Ngày kết thúc, Đơn vị yêu cầu,
-                Trinh sát phối hợp, Cán bộ thực hiện, Kết quả thực hiện<br>
-                <b>Hoặc mẫu mới:</b> Số yêu cầu, Ngày yêu cầu, Đơn vị, Tên đối tượng, Năm sinh,
-                Số thuê bao/IMEI, Vụ việc, Loại đối tượng, Tính chất, Bí số chuyên án,
-                Thời gian thực hiện yêu cầu (dd/mm/yyyy-dd/mm/yyyy)</small>
+              <p>Chọn Excel / Word</p>
             </div>
             <div class="ocr-status" id="gs-imp-status"></div>
             <div id="gs-imp-preview"></div>
@@ -676,6 +705,7 @@ table tbody tr:hover td{background:#f5f8ff;}
       <button class="stab" id="stab-xm-nhap"    onclick="gotoSub('xm','nhap')">✏️ Nhập Yêu Cầu</button>
       <button class="stab" id="stab-xm-thongke" onclick="gotoSub('xm','thongke')">📊 Thống Kê <span class="sbadge" id="sbadge-xm">0</span></button>
       <button class="stab" id="stab-xm-danhmuc" onclick="gotoSub('xm','danhmuc')">⚙️ Danh Mục</button>
+      <button class="btn-togform" id="togform-xm" onclick="toggleForm('xm')" title="Ẩn ô nhập để xem được nhiều yêu cầu hơn">⬆ Ẩn ô nhập</button>
     </div>
 
     <!-- Nhập XM -->
@@ -688,7 +718,7 @@ table tbody tr:hover td{background:#f5f8ff;}
           <div class="ocr-col">
           <!-- OCR AUTO-FILL XM -->
           <div class="ocr-zone" id="xm-ocr-zone">
-            <h4>🤖 Đọc File Scan Tự Động Điền Thông Tin</h4>
+            <h4>🤖 Đọc scan tự điền</h4>
             <div class="ocr-droparea" id="xm-ocr-drop"
               onclick="document.getElementById('xm-ocr-file').click()"
               ondragover="ocrDrag(event,'xm')"
@@ -697,8 +727,7 @@ table tbody tr:hover td{background:#f5f8ff;}
               <input type="file" id="xm-ocr-file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
                 onchange="ocrProcess('xm',this.files[0])">
               <div class="ocr-icon">📄</div>
-              <p>Nhấn vào đây hoặc kéo thả file scan YC vào đây</p>
-              <small>Hỗ trợ PDF scan, JPG, PNG, Word (.doc/.docx) — Tự động đọc và điền thông tin</small>
+              <p>Chọn / kéo thả file</p>
             </div>
             <div class="ocr-status" id="xm-ocr-status"></div>
             <div class="ocr-not-installed" id="xm-ocr-guide">
@@ -716,19 +745,13 @@ table tbody tr:hover td{background:#f5f8ff;}
 
           <!-- IMPORT HÀNG LOẠT TỪ EXCEL/WORD (XM) -->
           <div class="ocr-zone" id="xm-imp-zone" style="border-color:#16a34a;background:#f0fdf4;">
-            <h4>📊 Nhập Hàng Loạt Từ File Excel / Word</h4>
+            <h4>📊 Nhập hàng loạt</h4>
             <div class="ocr-droparea" id="xm-imp-drop" style="border-color:#16a34a;"
               onclick="document.getElementById('xm-imp-file').click()">
               <input type="file" id="xm-imp-file" accept=".xlsx,.xls,.csv,.docx,.doc"
                 onchange="impProcess('xm',this.files[0])">
               <div class="ocr-icon">📋</div>
-              <p>Nhấn để chọn file <b>Excel (.xlsx/.xls)</b>, <b>Word (.docx/.doc)</b> hoặc <b>CSV</b></p>
-              <small>File phải có các cột: STT, Ký hiệu, Họ tên, SĐT xác minh, Loại đối tượng, Mã chuyên án,
-                Nội dung vụ việc, Tính chất, Ngày bắt đầu, Ngày kết thúc, Đơn vị yêu cầu,
-                Trinh sát phối hợp, Cán bộ thực hiện, Kết quả thực hiện<br>
-                <b>Hoặc mẫu mới:</b> Số yêu cầu, Ngày yêu cầu, Đơn vị, Tên đối tượng, Năm sinh,
-                Số thuê bao/IMEI, Vụ việc, Loại đối tượng, Tính chất, Bí số chuyên án,
-                Thời gian thực hiện yêu cầu (dd/mm/yyyy-dd/mm/yyyy)</small>
+              <p>Chọn Excel / Word</p>
             </div>
             <div class="ocr-status" id="xm-imp-status"></div>
             <div id="xm-imp-preview"></div>
@@ -1197,6 +1220,8 @@ function gotoSub(tab, sub) {
     $('stab-'+tab+'-'+s).className = 'stab' + (s===sub ? ' on-'+tab : '');
   });
   if (sub === 'danhmuc') renderDM(tab);
+  const tb = $('togform-' + tab);
+  if (tb) tb.style.display = (sub === 'nhap') ? '' : 'none';
 }
 function closeOv(id) { $(id).classList.remove('show'); }
 
@@ -1451,8 +1476,8 @@ function renderGsList(rows) {
       style="color:${r.so_kq>0?'#156b40':'#8a9ab8'};font-weight:700;font-size:11px">
       [${r.so_kq} VB / ${r.tong_trang} tr]</a>`;
     const editDel = CANEDIT
-      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('gs',${r.id},false)" title="Sửa">✏️ Sửa</button>
-         <button class="btn btn-red btn-xs" onclick="gsDel(${r.id})" title="Xóa">🗑 Xóa</button>`
+      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('gs',${r.id},false)" title="Sửa">✏️</button>
+         <button class="btn btn-red btn-xs" onclick="gsDel(${r.id})" title="Xóa">🗑</button>`
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('gs',${r.id},false)">👁 Xem</button>`;
     h += `<tr class="${over?'row-over':''}">
       <td style="text-align:center;font-weight:700">${i+1}</td>
@@ -1620,8 +1645,8 @@ function renderXmList(rows) {
       style="color:${r.so_kq>0?'#156b40':'#8a9ab8'};font-weight:700;font-size:11px">
       [${r.so_kq} VB / ${r.tong_trang} tr]</a>`;
     const editDel = CANEDIT
-      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('xm',${r.id},false)" title="Sửa">✏️ Sửa</button>
-         <button class="btn btn-red btn-xs" onclick="xmDel(${r.id})" title="Xóa">🗑 Xóa</button>`
+      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('xm',${r.id},false)" title="Sửa">✏️</button>
+         <button class="btn btn-red btn-xs" onclick="xmDel(${r.id})" title="Xóa">🗑</button>`
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('xm',${r.id},false)">👁 Xem</button>`;
     h += `<tr>
       <td style="text-align:center;font-weight:700">${i+1}</td>
@@ -2010,8 +2035,8 @@ function renderTK(d, tab) {
       style="color:${r.so_kq>0?'#156b40':'#8a9ab8'};font-weight:700;font-size:11px">
       [${r.so_kq} VB / ${r.tong_trang} tr]</a>`;
     const editDel = CANEDIT
-      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('${tab}',${r.id},false)" title="Sửa">✏️ Sửa</button>
-         <button class="btn btn-red btn-xs" onclick="${tab}Del(${r.id})" title="Xóa">🗑 Xóa</button>`
+      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('${tab}',${r.id},false)" title="Sửa">✏️</button>
+         <button class="btn btn-red btn-xs" onclick="${tab}Del(${r.id})" title="Xóa">🗑</button>`
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('${tab}',${r.id},false)">👁 Xem</button>`;
     const sdt = isGs ? r.sdtgiamsat : r.sdtxacminh;
     h += `<tr class="${over?'row-over':''}">
@@ -2822,6 +2847,24 @@ async function delAllRequests(tab) {
   }
 }
 
+
+// ── Ẩn / hiện ô nhập để khung kết quả rộng hơn (nhớ lựa chọn) ──
+function toggleForm(tab, force) {
+  const fz = document.querySelector(`#panel-${tab}-nhap .form-zone`);
+  if (!fz) return;
+  const hide = (force === undefined) ? !fz.classList.contains('collapsed') : force;
+  fz.classList.toggle('collapsed', hide);
+  const b = document.getElementById('togform-' + tab);
+  if (b) b.textContent = hide ? '⬇ Hiện ô nhập' : '⬆ Ẩn ô nhập';
+  try { localStorage.setItem('qlyc_hideform_' + tab, hide ? '1' : '0'); } catch(e) {}
+}
+document.addEventListener('DOMContentLoaded', () => {
+  ['gs', 'xm'].forEach(t => {
+    let v = '0';
+    try { v = localStorage.getItem('qlyc_hideform_' + t) || '0'; } catch(e) {}
+    if (v === '1') toggleForm(t, true);
+  });
+});
 </script>
 </body>
 </html>

@@ -111,9 +111,11 @@ def _parse_sheet_xml(sheet, shared):
     rows = []
     for row_xml in re.findall(r"<row[^>]*>(.*?)</row>", sheet, re.S):
         cells = []
-        for m in re.finditer(r"<c\s([^>]*)>(.*?)</c>|<c\s([^>]*)/>", row_xml, re.S):
-            attr = m.group(1) or m.group(3) or ""
-            body = m.group(2) or ""
+        # Ô trống dạng <c .../> phải bắt TRƯỚC, nếu không nó nuốt luôn ô kế bên
+        # (lỗi cũ: ô Bí số trống nhận số rác, cột Thời gian bị mất)
+        for m in re.finditer(r"<c\s([^>]*?)/>|<c\s([^>]*[^/])>(.*?)</c>", row_xml, re.S):
+            attr = m.group(1) or m.group(2) or ""
+            body = m.group(3) or ""
             col = len(cells)
             rr = re.search(r'r="([A-Z]+)\d+"', attr)
             if rr:
@@ -241,7 +243,7 @@ def map_header(h):
     if re.search(r"^stt$|^so tt|thu tu", t):                       return "stt"
     # ── Mẫu Excel mới: Số yêu cầu, Ngày yêu cầu, Năm sinh, Số thuê bao/IMEI,
     #    Bí số chuyên án, Thời gian thực hiện yêu cầu (dd/mm/yyyy-dd/mm/yyyy)
-    if re.search(r"thoi gian thuc hien|thoi gian yeu cau|thoi han thuc hien", t):
+    if re.search(r"thoi gian thuc hien|thoi gian yeu cau|thoi gian hieu luc|thoi han thuc hien", t):
         return "thoigian"
     if re.search(r"ngay yeu cau|ngay yc", t):                      return "ngayyc"
     if re.search(r"so yeu cau", t):                                 return "kyhieu"
@@ -280,7 +282,7 @@ def map_header_xm(h):
         return None
     if re.search(r"^stt$|^so tt|thu tu", t):                   return "stt"
     # ── Mẫu Excel mới (giống giám sát) ──
-    if re.search(r"thoi gian thuc hien|thoi gian yeu cau|thoi han thuc hien", t):
+    if re.search(r"thoi gian thuc hien|thoi gian yeu cau|thoi gian hieu luc|thoi han thuc hien", t):
         return "thoigian"
     if re.search(r"ngay yeu cau|ngay yc", t):                  return "ngayyc"
     if re.search(r"so yeu cau", t):                             return "kyhieu"
@@ -388,7 +390,7 @@ def norm_kyhieu(v):
 # MẪU EXCEL MỚI (Đồng Tháp) — CHỈ NHẬN ĐÚNG 11 CỘT, CỘT DƯ BỎ QUA
 # ════════════════════════════════════════════════════════════
 _MOI_RULES = [
-    ("thoigian", r"^thoi gian (thuc hien|yeu cau)"),
+    ("thoigian", r"^thoi gian (thuc hien|yeu cau|hieu luc)|^thoi han"),
     ("ngayyc",   r"^ngay (yeu cau|yc)$"),
     ("kyhieu",   r"^(so (yeu cau|yc)|ky hieu( yc)?)$"),
     ("donvi",    r"^don vi( yeu cau| yc)?$"),
@@ -411,7 +413,7 @@ def _norm_moi(h):
 def is_mau_moi(header_row):
     """Hàng tiêu đề có phải mẫu Excel mới không."""
     j = " | ".join(_norm_moi(h) for h in header_row)
-    return bool(re.search(r"so yeu cau|thoi gian thuc hien|bi so|thue bao", j))
+    return bool(re.search(r"so yeu cau|thoi gian (thuc hien|hieu luc)|bi so|thue bao", j))
 
 
 def map_headers_moi(header_row):
@@ -449,21 +451,24 @@ def split_thoigian(v):
     found = re.findall(r"(\d{1,2})\s*[/\-.]\s*(\d{1,2})(?:\s*[/\-.]\s*(\d{2,4}))?", t)
     dates = []
     for dd, mm, yy in found:
-        if not (1 <= int(dd) <= 31 and 1 <= int(mm) <= 12):
-            continue
         if yy and len(yy) == 2:
             yy = "20" + yy
+        if not (1 <= int(dd) <= 31 and 1 <= int(mm) <= 12):
+            # Ngày sai (VD "0/12/2026") → để trống nhưng GIỮ VỊ TRÍ,
+            # để ngày sau vẫn vào Ngày kết thúc
+            dates.append(None)
+            continue
         dates.append([int(dd), int(mm), yy])
-    if not dates:
+    if not any(dates):
         return "", ""
     first, last = dates[0], dates[-1] if len(dates) > 1 else None
-    if last and not last[2] and first[2]:
+    if first and last and not last[2] and first[2]:
         last[2] = first[2]
-    if last and not first[2] and last[2]:
+    if first and last and not first[2] and last[2]:
         first[2] = last[2]
 
     def fmt(x):
-        return "%d/%d/%s" % (x[0], x[1], x[2]) if x[2] else ""
+        return "%d/%d/%s" % (x[0], x[1], x[2]) if (x and x[2]) else ""
     return fmt(first), (fmt(last) if last else "")
 
 
