@@ -1,0 +1,23 @@
+name: Dua file exe len ban phat hanh
+
+on:
+  push:
+    branches: [ tai-exe ]
+
+permissions:
+  contents: write
+
+jobs:
+  dua-len:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gan file exe vao ban phat hanh v14 (ghi de file cu)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -l exe/QLYC_Server.exe
+          gh release upload v14 exe/QLYC_Server.exe --clobber --repo "$GITHUB_REPOSITORY"
+          echo "--- sau khi dua len ---"
+          gh release view v14 --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | "  \(.name)  \(.size) byte"'
