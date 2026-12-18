@@ -55,10 +55,13 @@ jobs:
           --collect-submodules pystray
           app/server.py
 
+      # Hết dung lượng artifact của tài khoản thì bỏ qua, vẫn tạo bản phát hành
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: QLYC_Server
           path: dist/QLYC_Server.exe
+          retention-days: 1
 
       - name: Tạo bản phát hành
         if: github.ref == 'refs/heads/main'
