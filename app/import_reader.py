@@ -385,6 +385,55 @@ def norm_kyhieu(v):
 
 
 # ════════════════════════════════════════════════════════════
+# MẪU EXCEL MỚI (Đồng Tháp) — CHỈ NHẬN ĐÚNG 11 CỘT, CỘT DƯ BỎ QUA
+# ════════════════════════════════════════════════════════════
+_MOI_RULES = [
+    ("thoigian", r"^thoi gian (thuc hien|yeu cau)"),
+    ("ngayyc",   r"^ngay (yeu cau|yc)$"),
+    ("kyhieu",   r"^(so (yeu cau|yc)|ky hieu( yc)?)$"),
+    ("donvi",    r"^don vi( yeu cau| yc)?$"),
+    ("hoten",    r"^(ten doi tuong|ho ten( doi tuong)?|ho va ten)$"),
+    ("namsinh",  r"^(nam sinh|ngay sinh)$"),
+    ("sdt",      r"^(so )?thue bao|imei"),
+    ("noidung",  r"^(vu viec|noi dung vu viec)$"),
+    ("doituong", r"^loai doi tuong$"),
+    ("tinhchat", r"^tinh chat$"),
+    ("soca",     r"^bi so|^ma chuyen an"),
+]
+
+
+def _norm_moi(h):
+    t = strip_vn(h)
+    t = re.sub(r"[^a-z0-9]+", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def is_mau_moi(header_row):
+    """Hàng tiêu đề có phải mẫu Excel mới không."""
+    j = " | ".join(_norm_moi(h) for h in header_row)
+    return bool(re.search(r"so yeu cau|thoi gian thuc hien|bi so|thue bao", j))
+
+
+def map_headers_moi(header_row):
+    """Ghép cột theo mẫu mới. Cột không thuộc 11 cột → None (bỏ qua).
+    Nếu 2 cột cùng nghĩa thì lấy cột đầu tiên."""
+    out, used = [], set()
+    for h in header_row:
+        t = _norm_moi(h)
+        key = None
+        for k, rx in _MOI_RULES:
+            if re.search(rx, t):
+                key = k
+                break
+        if key in used:
+            key = None
+        if key:
+            used.add(key)
+        out.append(key)
+    return out
+
+
+# ════════════════════════════════════════════════════════════
 # TÁCH "THỜI GIAN THỰC HIỆN YÊU CẦU" → (ngày bắt đầu, ngày kết thúc)
 #   "09/9/2025-9/12/2025" → ("9/9/2025", "9/12/2025")
 #   Nhận cả "từ 9/9/2025 đến 9/12/2025", "9/9 - 9/12/2025" (mượn năm sau)
