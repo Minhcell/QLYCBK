@@ -69,14 +69,38 @@ def err(msg):
 # ──────────────────────────────────────────────────────────
 #  File đính kèm — lưu trong thư mục dữ liệu người dùng chọn
 # ──────────────────────────────────────────────────────────
+class UploadError(Exception):
+    """File đính kèm không hợp lệ — báo lại cho người dùng."""
+
+
+# Các đuôi file được phép đính kèm
+EXT_ANH = ["jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff", "heic"]
+EXT_VANBAN = ["pdf", "doc", "docx", "rtf", "odt", "txt"]
+EXT_BANG = ["xls", "xlsx", "xlsm", "csv", "ods"]
+EXT_TRINHCHIEU = ["ppt", "pptx", "odp"]
+EXT_NEN = ["zip", "rar", "7z"]
+EXT_CHO_PHEP = EXT_ANH + EXT_VANBAN + EXT_BANG + EXT_TRINHCHIEU + EXT_NEN
+
+# Mở thẳng trong trình duyệt được; còn lại thì tải về
+EXT_XEM_TRUC_TIEP = EXT_ANH + ["pdf", "txt"]
+
+
 def upload_file(field, subdir):
     f = request.files.get(field)
     if not f or not f.filename:
         return ""
     d = os.path.join(PATHS["uploads"], subdir)
     os.makedirs(d, exist_ok=True)
-    ext = os.path.splitext(f.filename)[1].lower().lstrip(".")
-    name = "%d_%d.%s" % (int(time.time()), random.randint(1000, 9999), ext)
+    goc = os.path.basename(str(f.filename).replace("\\", "/"))
+    ext = os.path.splitext(goc)[1].lower().lstrip(".")
+    if ext not in EXT_CHO_PHEP:
+        raise UploadError(
+            "Không đính kèm được file .%s. Chỉ nhận: ảnh, PDF, Word, Excel, "
+            "PowerPoint, file nén." % (ext or "(không có đuôi)"))
+    # Giữ lại tên gốc để sau này nhìn là biết, bỏ ký tự có thể gây lỗi đường dẫn
+    than = re.sub(r"[^0-9A-Za-zÀ-ỹ._ -]", "", os.path.splitext(goc)[0]).strip()[:60]
+    than = re.sub(r"\s+", "_", than) or "file"
+    name = "%d_%d_%s.%s" % (int(time.time()), random.randint(1000, 9999), than, ext)
     f.save(os.path.join(d, name))
     return "uploads/%s/%s" % (subdir, name)
 
@@ -137,7 +161,14 @@ def create_app(paths):
     # ── File đính kèm (scan, văn bản kết quả) ──
     @app.route("/uploads/<path:rel>")
     def uploads(rel):
-        return send_from_directory(PATHS["uploads"], rel)
+        # Ảnh, PDF, TXT thì mở xem luôn; Word/Excel/file nén thì tải về.
+        # Không mở thẳng loại khác để trang lạ không chạy được trong hệ thống.
+        ext = os.path.splitext(rel)[1].lower().lstrip(".")
+        xem = ext in EXT_XEM_TRUC_TIEP
+        r = send_from_directory(PATHS["uploads"], rel, as_attachment=not xem)
+        if not xem:
+            r.headers["X-Content-Type-Options"] = "nosniff"
+        return r
 
     @app.route("/auth.php", methods=["POST"])
     def auth_php():
@@ -328,7 +359,10 @@ def handle_api():
     act = S(request.form.get("action") or request.args.get("action"))
     fn = _ACTIONS.get(act)
     if fn:
-        return fn()
+        try:
+            return fn()
+        except UploadError as e:
+            return err(str(e))
     return err("Action không hợp lệ: " + act)
 
 
