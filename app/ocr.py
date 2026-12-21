@@ -35,6 +35,7 @@ def handle(paths):
         return jsonify({"ok": False, "msg": "Chưa chọn file"})
 
     ext = os.path.splitext(f.filename)[1].lower().lstrip(".")
+    tab = "xm" if (request.form.get("tab") or "") == "xm" else "gs"
     uid = "%d_%d" % (int(time.time()), random.randint(1000, 9999))
     log = []
 
@@ -48,7 +49,7 @@ def handle(paths):
             hint = ("File này là .doc cũ (Word 97-2003). Cần cài LibreOffice để đọc, "
                     "hoặc mở bằng Word rồi Lưu thành .docx.")
             return jsonify({"ok": False, "debug": log, "msg": hint})
-        return _send(parse(raw), raw, log)
+        return _send(parse(raw, tab), raw, log)
 
     # ── PDF / ẢNH ─────────────────────────────────────────
     tmp_in = os.path.join(TMP, "scan_%s.%s" % (uid, ext))
@@ -96,14 +97,14 @@ def handle(paths):
 
     # Thiếu gói tiếng Việt → vẫn trả kết quả nhưng kèm cảnh báo
     if has_vie is False and len(VIET_RE.findall(raw)) < 5:
-        d = parse(raw)
+        d = parse(raw, tab)
         d.update({"ok": True, "raw_text": raw[:3000], "debug": log,
                   "warning": "Tesseract chưa có gói tiếng Việt nên đọc sai dấu. "
                              "Hãy cài file vie.traineddata vào thư mục tessdata "
                              "của Tesseract để đọc đúng tiếng Việt."})
         return jsonify(d)
 
-    return _send(parse(raw), raw, log)
+    return _send(parse(raw, tab), raw, log)
 
 
 def _send(d, raw, log):
@@ -634,7 +635,72 @@ def need_phone_retry(text):
     return not extract_phones(ls)[1]
 
 
-def parse(raw):
+BK_RE = r"[BbßẞD8]\s*[KkX]\s*[4A]\s*[.,:;]?\s*([123])(?!\d)"
+
+
+def _span(txt):
+    """Chuỗi có ngày → (ngày bắt đầu, ngày kết thúc)."""
+    t = re.sub(r"[Oo]", "0", txt)
+    t = re.sub(r"\s*/\s*", "/", t)
+    for _ in range(2):
+        t = re.sub(r"(\d)\s+(\d)", r"\1\2", t)
+    ds = re.findall(r"(\d{1,2}/\d{1,2}/\d{2,4})", t)
+    if len(ds) < 2:
+        for o in re.findall(r"\b(\d{1,2})[^\d\s]{1,2}(\d{1,2})[^\d\s]{1,2}(20\d{2})\b", t):
+            ds.append("%s/%s/%s" % o)
+    if not ds:
+        return None
+    bd, kt = norm_d(ds[0]), (norm_d(ds[-1]) if len(ds) > 1 else "")
+    mt = re.search(r"[đĐ]ến\s*(?:ng[àa]y\s*)?(\d{1,2}/\d{1,2}/\d{2,4})", t)
+    if mt:
+        kt = norm_d(mt.group(1))
+    mf = re.search(r"[Tt]ừ\s*(?:ng[àa]y\s*)?(\d{1,2}/\d{1,2}/\d{2,4})", t)
+    if mf:
+        bd = norm_d(mf.group(1))
+    return bd, kt
+
+
+def general_span(lines, skip):
+    """Dòng "Thời hạn"/"Từ ngày" chung, KHÔNG thuộc mục BK4.x."""
+    n = len(lines)
+    for i in range(n):
+        if i in skip or not re.search(r"[Tt]h[ờo]i\s+h[aạ]n|[Tt]ừ\s+ng[àa]y", lines[i]):
+            continue
+        txt = lines[i]
+        for k in range(i + 1, min(i + 3, n)):
+            if k in skip or re.search(r"^\s*(\d+\.|[IVX]+\.)\s", lines[k]):
+                break
+            txt += " " + lines[k]
+        sp = _span(txt)
+        if sp:
+            return sp
+    return None
+
+
+def bk_dates(lines):
+    """Mục "Biện pháp KTNV đề nghị áp dụng": trả {"1": (bđ, kt), "2": …, "3": …}
+    lấy ngày trên dòng BK4.x (và tối đa 2 dòng sau, tới khi gặp BK khác/mục mới)."""
+    out, block = {}, set()
+    n = len(lines)
+    for i in range(n):
+        m = re.search(BK_RE, lines[i])
+        if not m:
+            continue
+        key = m.group(1)
+        block.add(i)
+        txt = lines[i][m.end():]
+        for k in range(i + 1, min(i + 3, n)):
+            if re.search(BK_RE, lines[k]) or re.search(r"^\s*(\d+\.|[IVX]+\.)\s", lines[k]):
+                break
+            block.add(k)
+            txt += " " + lines[k]
+        sp = _span(txt)
+        if sp and key not in out:
+            out[key] = sp
+    return out, block
+
+
+def parse(raw, tab="gs"):
     # Phần OCR phụ (đọc lại riêng để lấy số điện thoại)
     extra = ""
     if OCR_SDT_MARK in raw:
@@ -850,6 +916,42 @@ def parse(raw):
 
         if not r["ngayxong"] and len(dates) >= 2:
             r["ngayxong"] = norm_d(dates[-1])
+
+    # ══ 7b. BIỆN PHÁP KTNV ĐỀ NGHỊ ÁP DỤNG: BK4.1 / BK4.2 / BK4.3 ══
+    #   Giám sát → ngày của BK4.1 ; Xác minh → ngày của BK4.2, BK4.3
+    bk, bk_block = bk_dates(lines)
+    mine = ("2", "3") if tab == "xm" else ("1",)
+    if bk_block and not any(bk.get(k) for k in mine):
+        # Phiếu có mục BK nhưng không có BK của tab này → không lấy ngày BK tab kia,
+        # chỉ dùng dòng "Thời hạn" chung (nếu có)
+        g = general_span(lines, bk_block)
+        r["ngaynhan"], r["ngayxong"] = (g if g else ("", ""))
+    if tab == "xm":
+        spans = [bk[k] for k in ("2", "3") if bk.get(k)]
+        if spans:
+            def _ts(x):
+                try:
+                    dd, mm, yy = [int(v) for v in x.split("/")]
+                    return yy * 10000 + mm * 100 + dd
+                except Exception:
+                    return 0
+            starts = [a for a, b in spans if a]
+            ends = [b for a, b in spans if b]
+            bd = min(starts, key=_ts) if starts else ""
+            kt = max(ends, key=_ts) if ends else ""
+            if bd:
+                r["ngaynhan"] = bd
+            if bd and kt:
+                r["ngayxong"] = bd + " - " + kt      # ô "Ngày BĐ - KT"
+            elif kt:
+                r["ngayxong"] = kt
+    else:
+        if bk.get("1"):
+            bd, kt = bk["1"]
+            if bd:
+                r["ngaynhan"] = bd
+            if kt:
+                r["ngayxong"] = kt
 
     # ══ 8. LÃNH ĐẠO / CÁN BỘ PHỐI HỢP ══
     def person(label_re, prefix):

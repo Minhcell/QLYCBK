@@ -2429,6 +2429,7 @@ async function ocrProcess(tab, file) {
 
   const fd = new FormData();
   fd.append('scan', file);
+  fd.append('tab', tab);
 
   try {
     const r = await fetch('ocr.php', { method: 'POST', body: fd });
