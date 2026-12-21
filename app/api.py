@@ -482,6 +482,11 @@ def a_gs_edit():
         return err("Không có quyền sửa")
     rid = I(request.form.get("id"))
     d = _gs_form()
+    # Ô Ngày yêu cầu / Loại ĐT đã bỏ khỏi giao diện → giữ nguyên giá trị cũ khi sửa
+    old = db.q1("SELECT ngayyc, loaidt FROM giamsat WHERE id=?", (rid,)) or {}
+    for k in ("ngayyc", "loaidt"):
+        if k not in request.form:
+            d[k] = S(old[k]) if old and old[k] is not None else ""
     scan = upload_file("scan", "gs")
     sql = ("UPDATE giamsat SET kyhieu=?,hoten=?,loaidt=?,tinhchat=?,lucluong=?,"
            "doituong=?,soca=?,noidung=?,sdtgiamsat=?,ngaynhan=?,ngayxong=?,"
@@ -643,6 +648,11 @@ def a_xm_edit():
         return err("Không có quyền sửa")
     rid = I(request.form.get("id"))
     d = _xm_form()
+    # Ô Ngày yêu cầu / Loại ĐT đã bỏ khỏi giao diện → giữ nguyên giá trị cũ khi sửa
+    old = db.q1("SELECT ngayyc, loaidt FROM xacminh WHERE id=?", (rid,)) or {}
+    for k in ("ngayyc", "loaidt"):
+        if k not in request.form:
+            d[k] = S(old[k]) if old and old[k] is not None else ""
     scan = upload_file("scan", "xm")
     sql = ("UPDATE xacminh SET kyhieu=?,hoten=?,loaidt=?,tinhchat=?,lucluong=?,"
            "doituong=?,soca=?,noidung=?,sdtxacminh=?,ngaynhan=?,ngayxong=?,"

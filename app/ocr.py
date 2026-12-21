@@ -340,6 +340,10 @@ def _run_ocr(tess, tmp_in, ext, uid, raw, log):
             with open(base + ".txt", "r", encoding="utf-8", errors="replace") as fh:
                 raw = fh.read()
             _rm(base + ".txt")
+        if raw.strip() and need_phone_retry(raw) and ext != "pdf":
+            extra_txt = _phone_pass(None, tess, None, tmp_in, base, 1, lang, td_arg, log)
+            if extra_txt:
+                raw += OCR_SDT_MARK + extra_txt
 
     return raw, has_vie, log
 
@@ -363,6 +367,7 @@ def _ocr_pdf(gs, tess, tmp_in, uid, lang, td_arg, raw, log):
         pages = 10
     log.append("pages=%d" % pages)
 
+    sdt_extra = []
     # Render tất cả trang một lần
     pat = os.path.join(TMP, "scan_%s_p%%d.png" % uid)
     rc, _ = _run([gs, "-dNOPAUSE", "-dBATCH", "-dNOSAFER", "-dQUIET",
@@ -399,6 +404,11 @@ def _ocr_pdf(gs, tess, tmp_in, uid, lang, td_arg, raw, log):
             if len(VIET_RE.findall(alt)) > vc:
                 pg_text = alt
 
+        if pg_text.strip() and need_phone_retry(pg_text):
+            extra_txt = _phone_pass(gs, tess, tmp_in, png, ptx, pg, lang, td_arg, log)
+            if extra_txt:
+                sdt_extra.append(extra_txt)
+
         if pg_text.strip():
             raw += "\n\n--- TRANG %d ---\n%s" % (pg, pg_text)
             log.append("p%d_ts=%d chars=%d viet=%d"
@@ -408,7 +418,30 @@ def _ocr_pdf(gs, tess, tmp_in, uid, lang, td_arg, raw, log):
         _rm(ptx + ".txt")
         _rm(png)
 
+    if sdt_extra:
+        raw += OCR_SDT_MARK + "\n".join(sdt_extra)
     return raw, log
+
+
+def _phone_pass(gs, tess, tmp_in, png, ptx, pg, lang, td_arg, log):
+    """Đọc lại trang để lấy số ĐT/IMEI/IMSI (chữ in nghiêng hay bị hụt số):
+    psm 11 (chữ rời) trên ảnh cũ + ảnh 450 DPI psm 6 và psm 11."""
+    texts = []
+    _run([tess, png, ptx + "_s", "-l", lang] + td_arg + ["--psm", "11", "--oem", "1"])
+    texts.append(_read_txt(ptx + "_s.txt")); _rm(ptx + "_s.txt")
+    if gs and tmp_in:
+        hi = ptx + "_hi.png"
+        _run([gs, "-dNOPAUSE", "-dBATCH", "-dNOSAFER", "-dQUIET",
+              "-sDEVICE=pnggray", "-r450", "-dFirstPage=%d" % pg, "-dLastPage=%d" % pg,
+              "-sOutputFile=" + hi, tmp_in])
+        if os.path.exists(hi):
+            for psm in ("6", "11"):
+                _run([tess, hi, ptx + "_h", "-l", lang] + td_arg + ["--psm", psm, "--oem", "1"])
+                texts.append(_read_txt(ptx + "_h.txt")); _rm(ptx + "_h.txt")
+            _rm(hi)
+    good = [t for t in texts if t.strip() and not need_phone_retry(t)]
+    log.append("p%d_sdt_retry=%d/%d" % (pg, len(good), len(texts)))
+    return "\n".join(good or texts)
 
 
 def _read_txt(p):
@@ -511,7 +544,101 @@ def _title(v):
                     for w in str(v).split(" "))
 
 
+# ══════════════════════════════════════════════════════════
+#  SỐ ĐIỆN THOẠI / IMEI / IMSI — chịu lỗi OCR (chữ in nghiêng)
+# ══════════════════════════════════════════════════════════
+# nhãn có thể bị OCR dính chữ ("SốIMSI", "IMEIT") nên không đòi ranh giới từ
+PHONE_LABEL = (r"[Đđ]i[ệêeẹ]n\s*tho[aạ]i|S[ĐD]T|ĐTDĐ|thu[êe]\s*bao"
+               r"|[I1l]M[E3]I[A-Z]?|[I1l]M[S5]I[A-Z]?|di\s*đ[oộ]ng")
+OCR_SDT_MARK = "\n\n--- OCR_SDT ---\n"
+# chữ hay bị đọc nhầm thành số khi scan chữ nghiêng
+_OCR_DIGIT = str.maketrans({"O": "0", "o": "0", "Q": "0", "D": "0", "U": "0",
+                            "I": "1", "l": "1", "|": "1", "!": "1", "i": "1",
+                            "J": "1", "j": "1", "L": "1", "T": "7",
+                            "S": "5", "s": "5", "B": "8", "Z": "2", "z": "2",
+                            "g": "9", "q": "9", "G": "6", "b": "6", "A": "4"})
+
+
+def _phone_runs(text):
+    """Các cụm giống dãy số (có thể lẫn chữ đọc nhầm, dấu cách, chấm)."""
+    out = []
+    for m in re.finditer(r"[0-9OoQDUIl|!iJjLTSsBZzgqGbA+(][0-9OoQDUIl|!iJjLTSsBZzgqGbA\s.\-,()+]{6,30}",
+                         text):
+        run = m.group(0)
+        if sum(ch.isdigit() for ch in run) < 6:
+            continue
+        # cắt tại khoảng trống lớn / dấu phẩy giữa hai số khác nhau
+        for part in re.split(r",|;|\s{3,}|\s[-–/]\s", run):
+            # bỏ chữ đứng riêng ở hai đầu (tên nhà mạng, chữ thường) — không phải số
+            toks = part.split()
+            while toks and not re.search(r"\d", toks[0]):
+                toks.pop(0)
+            while toks and not re.search(r"\d", toks[-1]):
+                toks.pop()
+            part = " ".join(toks)
+            dig = re.sub(r"[\s.\-()+]", "", part).translate(_OCR_DIGIT)
+            dig = re.sub(r"\D", "", dig)
+            if len(dig) >= 9:
+                out.append(dig)
+    return out
+
+
+def _norm_phone(d):
+    """Chuẩn hoá: trả (số, hợp_lệ)."""
+    if d.startswith("84") and len(d) == 11:
+        d = "0" + d[2:]
+    if len(d) == 9 and d[0] in "35789":
+        d = "0" + d                      # mất số 0 đầu
+    if len(d) == 10 and d[0] == "0":
+        return d, True                   # di động 10 số
+    if len(d) == 11 and d[0] == "0":
+        return d, True                   # cố định / số cũ 11 số
+    if len(d) == 15:
+        return d, True                   # IMEI / IMSI
+    if len(d) in (14, 16):
+        return d, True                   # IMEI có/không số kiểm tra
+    return d, False
+
+
+def extract_phones(lines, skip=()):
+    """Tìm SĐT / IMEI / IMSI trên các dòng có nhãn. Trả (chuỗi, có_số_hợp_lệ)."""
+    good, bad = [], []
+    for idx, ln in enumerate(lines):
+        if idx in skip:
+            continue
+        m = re.search(PHONE_LABEL, ln, re.I)
+        if not m or re.search(r"li[êe]n\s*h[êệe]", ln, re.I):
+            continue
+        val = ln[m.end():]
+        cands = _phone_runs(val)
+        if not cands and idx + 1 < len(lines) and idx + 1 not in skip \
+           and not re.search(PHONE_LABEL + r"|li[êe]n\s*h[êệe]", lines[idx + 1], re.I):
+            cands = _phone_runs(lines[idx + 1])
+        for c in cands:
+            num, ok = _norm_phone(c)
+            (good if ok else bad).append(num)
+    uniq = []
+    for n in good:
+        if n not in uniq:
+            uniq.append(n)
+    if uniq:
+        return "; ".join(uniq), True
+    return (bad[0] if bad else ""), False
+
+
+def need_phone_retry(text):
+    """Có nhãn SĐT/IMEI/IMSI nhưng chưa đọc ra số hợp lệ → OCR lại."""
+    ls = [l.strip() for l in text.split("\n") if l.strip()]
+    if not any(re.search(PHONE_LABEL, l, re.I) for l in ls):
+        return False
+    return not extract_phones(ls)[1]
+
+
 def parse(raw):
+    # Phần OCR phụ (đọc lại riêng để lấy số điện thoại)
+    extra = ""
+    if OCR_SDT_MARK in raw:
+        raw, extra = raw.split(OCR_SDT_MARK, 1)
     # Chuẩn hoá: sửa các lỗi OCR hay gặp
     raw = re.sub(r"\r\n|\r", "\n", raw)
     raw = re.sub(r"(\d)\s*/\s*([A-Za-z0-9])", r"\1/\2", raw)
@@ -523,7 +650,8 @@ def parse(raw):
     n_l = len(lines)
 
     r = {"kyhieu": "", "hoten": "", "doituong": "", "tinhchat": "",
-         "noidung": "", "sdt": "", "ngaynhan": "", "ngayxong": "", "phoihop": ""}
+         "noidung": "", "sdt": "", "ngaynhan": "", "ngayxong": "", "phoihop": "",
+         "namsinh": ""}
 
     def find_line(pat):
         for idx in range(n_l):
@@ -646,29 +774,46 @@ def parse(raw):
         if len(val) >= 2:
             r["noidung"] = val
 
-    # ══ 6. SĐT — chỉ từ dòng "Điện thoại di động", KHÔNG lấy "liên hệ" ══
-    i = find_line(r"[Đđ]iện\s+tho[aạ]i\s+di\s+đ[oộ]ng")
-    if i >= 0:
-        val = after_colon(lines[i])
-        if len(val) < 5 and i + 1 < n_l \
-           and not re.search(r"li[êe]n\s+h[êệe]", lines[i + 1]):
-            val = lines[i + 1]
-        vc = val
-        for _ in range(3):
-            vc = re.sub(r"(\d)[\s\.](\d)", r"\1\2", vc)
-        m = re.findall(r"(\d{9,15})", vc)
-        if m:
-            r["sdt"] = m[0]
-    if not r["sdt"]:
-        for ln in lines:
-            if re.search(r"di\s*đ[oộ]ng|IMEI", ln):
-                vc = ln
-                for _ in range(2):
-                    vc = re.sub(r"(\d)[\s\.](\d)", r"\1\2", vc)
-                m = re.search(r"(\d{9,15})", vc)
-                if m:
-                    r["sdt"] = m.group(1)
-                    break
+    # ══ 6. SĐT / IMEI / IMSI ══ (bỏ dòng "liên hệ" và số của LĐ/CB phối hợp)
+    skip = set()
+    for k in range(n_l):
+        if re.search(r"[Hh]ọ\s+(?:và\s+)?[Tt]ên\s+(lãnh\s*đạo|cán\s*bộ)", lines[k]):
+            skip.update(range(k, min(k + 3, n_l)))
+    # ưu tiên dòng "Điện thoại di động"
+    i = find_line(r"[Đđ]i[ệe]n\s+tho[aạ]i\s+di\s+đ[oộ]ng")
+    sdt, ok = ("", False)
+    if i >= 0 and i not in skip:
+        sdt, ok = extract_phones(lines[i:i + 2], ())
+    if not ok:
+        sdt2, ok2 = extract_phones(lines, skip)
+        if ok2 or not sdt:
+            sdt, ok = sdt2, ok2
+    if not ok and extra:
+        el = [l.strip() for l in extra.split("\n") if l.strip()]
+        sdt3, ok3 = extract_phones(el, ())
+        if ok3 or not sdt:
+            sdt, ok = sdt3, ok3
+    r["sdt"] = sdt
+
+    # ══ 6b. NĂM SINH ══
+    for k in range(n_l):
+        m = re.search(r"[Nn][ăaắ]m\s*sinh|[Ss]inh\s*(?:ngày|năm)|[Nn]gày[,\s]*(?:tháng[,\s]*)?(?:năm\s*)?sinh",
+                      lines[k])
+        if not m:
+            continue
+        tail = lines[k][m.end():]
+        if not re.search(r"\d", tail) and k + 1 < n_l:
+            tail = lines[k + 1]
+        t2 = re.sub(r"[OoQD]", "0", tail)
+        t2 = re.sub(r"[Il|]", "1", t2)
+        md = re.search(r"(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*((?:19|20)\d{2})", t2)
+        if md:
+            r["namsinh"] = "%d/%d/%s" % (int(md.group(1)), int(md.group(2)), md.group(3))
+            break
+        my = re.search(r"\b((?:19|20)\d{2})\b", t2)
+        if my:
+            r["namsinh"] = my.group(1)
+            break
 
     # ══ 7. NGÀY BẮT ĐẦU + KẾT THÚC ══
     i = find_line(r"[Tt]ừ\s+ng[àa]y|[Tt]ừ\s+\d+\s*gi[ờo]|[Tt]h[ờo]i\s+h[aạ]n")
