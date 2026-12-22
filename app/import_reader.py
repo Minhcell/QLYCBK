@@ -317,12 +317,35 @@ def map_header_xm(h):
 #   3. TÍNH CHẤT / ĐỐI TƯỢNG riêng của một lực lượng
 #      (Truy nã / Truy tìm / Truy xét / Chuyên án dùng chung → phải dựa đơn vị)
 # ════════════════════════════════════════════════════════════
+# Lực lượng: ưu tiên TÍNH CHẤT, rồi LOẠI ĐỐI TƯỢNG, cuối cùng mới tới ĐƠN VỊ
+_TC_CS = r"hinh su|kinh te|ma tuy|moi truong|tham nhung|chuc vu|trat tu|giao thong"\
+         r"|cong nghe cao|buon lau|hang gia|co bac|ma tuy|xa hoi"
+_TC_AN = r"gian diep|phan dong|lqanqg|lien quan an ninh|an ninh quoc gia|an ninh"\
+         r"|khung bo|bao loan|ton giao|dan toc|chinh tri"
+_DT_CS = r"\b(hn|st|tx|tt|tn)\b|hiem nghi|suu tra|truy xet|truy tim|truy na"
+_DT_AN = r"\b(qlnv|ktnv|lqanqg)\b"
+
+
 def detect_lucluong(donvi, san_lucluong="", tinhchat="", doituong=""):
     ll = strip_vn(san_lucluong)
     if ll:
         if "an ninh" in ll:
             return "An ninh"
         if "canh sat" in ll:
+            return "Cảnh sát"
+
+    tc = strip_vn(tinhchat)
+    if tc:
+        if re.search(_TC_AN, tc):
+            return "An ninh"
+        if re.search(_TC_CS, tc):
+            return "Cảnh sát"
+
+    dt = strip_vn(doituong)
+    if dt:                                   # "CA" (chuyên án) dùng chung → bỏ qua
+        if re.search(_DT_AN, dt):
+            return "An ninh"
+        if re.search(_DT_CS, dt):
             return "Cảnh sát"
 
     dv = strip_vn(donvi)
@@ -333,13 +356,6 @@ def detect_lucluong(donvi, san_lucluong="", tinhchat="", doituong=""):
             return "Cảnh sát"
         if re.search(r"^ca[a-z]*[\s\.]|^ca\b|cong an", dv):
             return "Cảnh sát"
-
-    tc = strip_vn(tinhchat) + " " + strip_vn(doituong)
-    if tc.strip():
-        if re.search(r"ma tuy|hiem nghi|suu tra", tc):
-            return "Cảnh sát"
-        if re.search(r"\bktnv\b|\bqlnv\b|lqanqg|an ninh", tc):
-            return "An ninh"
     return ""
 
 

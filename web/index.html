@@ -2391,6 +2391,7 @@ const OCR_LABELS = {
   kyhieu:   'Ký Hiệu YC',
   hoten:    'Họ Tên',
   namsinh:  'Năm Sinh',
+  lucluong: 'Lực Lượng',
   doituong: 'Loại Đối Tượng',
   tinhchat: 'Tính Chất',
   noidung:  'Nội Dung VV',
@@ -2533,6 +2534,7 @@ function ocrFill(tab) {
   if (d.ngaynhan) setVal(`${tab}-ngaynhan`,  d.ngaynhan);
   if (d.ngayxong) setVal(`${tab}-ngayxong`,  d.ngayxong);
   if (d.phoihop)  setVal(`${tab}-phoihop`,   d.phoihop);
+  if (d.lucluong) setVal(`${tab}-lucluong`,  d.lucluong);
 
   // Dropdown: doituong (so khớp không phân biệt hoa/thường)
   if (d.doituong) {
@@ -2858,6 +2860,32 @@ document.addEventListener('DOMContentLoaded', () => {
     let v = '0';
     try { v = localStorage.getItem('qlyc_hideform_' + t) || '0'; } catch(e) {}
     if (v === '1') toggleForm(t, true);
+  });
+});
+
+// ── Lực lượng tự chọn theo TÍNH CHẤT, rồi LOẠI ĐỐI TƯỢNG (CA dùng chung) ──
+function _bo_dau(t) {
+  return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+}
+function detectLuc(tinhchat, doituong) {
+  const tc = _bo_dau(tinhchat), dt = _bo_dau(doituong);
+  if (/gian diep|phan dong|lqanqg|lien quan an ninh|an ninh|khung bo|bao loan|ton giao|dan toc|chinh tri/.test(tc)) return 'An ninh';
+  if (/hinh su|kinh te|ma tuy|moi truong|tham nhung|chuc vu|trat tu|giao thong|cong nghe cao|buon lau|hang gia|co bac|xa hoi/.test(tc)) return 'Cảnh sát';
+  if (/\b(qlnv|ktnv|lqanqg)\b/.test(dt)) return 'An ninh';
+  if (/\b(hn|st|tx|tt|tn)\b|hiem nghi|suu tra|truy xet|truy tim|truy na/.test(dt)) return 'Cảnh sát';
+  return '';
+}
+function autoLuc(pfx) {
+  const ll = detectLuc(val(pfx + '-tinhchat'), val(pfx + '-doituong'));
+  if (ll) setVal(pfx + '-lucluong', ll);
+}
+document.addEventListener('DOMContentLoaded', () => {
+  ['gs', 'xm', 'e'].forEach(p => {
+    ['tinhchat', 'doituong'].forEach(f => {
+      const el = $(p + '-' + f);
+      if (el) el.addEventListener('change', () => autoLuc(p));
+    });
   });
 });
 </script>
