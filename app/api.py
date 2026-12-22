@@ -237,13 +237,28 @@ def handle_auth():
         else:
             db.ex("INSERT INTO users(username,password,role,hoten) VALUES(?,?,?,?)",
                   (uname, db.pwhash(p), "admin", "Quản Trị Viên"))
-        return ok(msg="Đã đặt mật khẩu admin mới. Hãy đăng nhập lại.")
+        return ok(username=uname,
+                  msg="Đã đặt mật khẩu mới cho tài khoản admin: %s. Hãy đăng nhập "
+                      "bằng tên này." % uname)
 
     if act == "login":
-        u = S(request.form.get("username"))
+        import unicodedata as _ud
+        u = _ud.normalize("NFC", S(request.form.get("username")))
         row = db.q1("SELECT id,username,role,hoten,password FROM users "
                     "WHERE username=? AND active=1 LIMIT 1", (u,))
-        if row and db.pwcheck(row["password"], request.form.get("password") or ""):
+        if not row:
+            # không phân biệt chữ hoa / thường ở tên đăng nhập
+            row = db.q1("SELECT id,username,role,hoten,password FROM users "
+                        "WHERE username=? COLLATE NOCASE AND active=1 "
+                        "ORDER BY id LIMIT 1", (u,))
+        raw = request.form.get("password") or ""
+        # mật khẩu lúc tạo / đặt lại đã bỏ dấu cách đầu-cuối → thử cả hai dạng
+        tries = []
+        for v in (raw, raw.strip(), _ud.normalize("NFC", raw),
+                  _ud.normalize("NFC", raw.strip())):
+            if v not in tries:
+                tries.append(v)
+        if row and any(db.pwcheck(row["password"], v) for v in tries):
             session["uid"] = row["id"]
             session["username"] = row["username"]
             session["role"] = row["role"]

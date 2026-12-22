@@ -1120,7 +1120,10 @@ async function doResetAdmin() {
     password:$('f-pass').value, password2:$('f-pass2').value});
   if (d.ok) {
     el.textContent = d.msg || 'Đã đặt mật khẩu mới.'; el.className = 'lmsg ok';
-    setTimeout(() => { showPane('step2-login'); $('l-pass').value=''; }, 1500);
+    setTimeout(() => {
+      showPane('step2-login'); $('l-pass').value='';
+      if (d.username) setVal('l-user', d.username);   // điền sẵn đúng tên admin
+    }, 2500);
   } else {
     el.textContent = d.msg || 'Không đặt được'; el.className = 'lmsg err';
   }
