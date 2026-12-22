@@ -23,17 +23,43 @@ PATHS = {}
 TMP = ""
 
 
+def _ascii_tmp(pref):
+    """Thư mục tạm có đường dẫn KHÔNG dấu, không ký tự lạ.
+    Tesseract / Ghostscript trên Windows không mở được file trong thư mục
+    có chữ tiếng Việt (VD: D:\\Dữ liệu QLYC) → đọc scan ra rỗng."""
+    cands = [pref]
+    if os.name == "nt":
+        cands += [os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "QLYC", "ocr_tmp"),
+                  os.path.join(os.environ.get("SystemDrive", "C:") + "\\", "QLYC_ocr_tmp")]
+    import tempfile
+    cands.append(os.path.join(tempfile.gettempdir(), "qlyc_ocr"))
+    for d in cands:
+        try:
+            if not d.isascii():
+                continue
+            os.makedirs(d, exist_ok=True)
+            t = os.path.join(d, "_w.tmp")
+            with open(t, "w") as fh:
+                fh.write("1")
+            os.remove(t)
+            return d
+        except Exception:
+            continue
+    os.makedirs(pref, exist_ok=True)
+    return pref
+
+
 # ══════════════════════════════════════════════════════════
 def handle(paths):
     global PATHS, TMP
     PATHS = paths
-    TMP = os.path.join(paths["uploads"], "tmp")
-    os.makedirs(TMP, exist_ok=True)
+    TMP = _ascii_tmp(os.path.join(paths["uploads"], "tmp"))
 
     f = request.files.get("scan")
     if not f or not f.filename:
         return jsonify({"ok": False, "msg": "Chưa chọn file"})
 
+    del RUN_ERR[:]
     ext = os.path.splitext(f.filename)[1].lower().lstrip(".")
     tab = "xm" if (request.form.get("tab") or "") == "xm" else "gs"
     uid = "%d_%d" % (int(time.time()), random.randint(1000, 9999))
@@ -85,6 +111,8 @@ def handle(paths):
         raw, has_vie, log = _run_ocr(tess, tmp_in, ext, uid, raw, log)
 
     _rm(tmp_in)
+    if RUN_ERR:
+        log.extend(RUN_ERR[-6:])
 
     if len(raw.strip()) < 20:
         msg = ("Không đọc được PDF. Nếu là PDF scan ảnh: cần cài Tesseract + "
@@ -93,6 +121,16 @@ def handle(paths):
                ) if ext == "pdf" else (
                "Ảnh quá mờ hoặc không đọc được chữ. Scan lại ở 300 DPI trở lên, "
                "để thẳng, đủ sáng.")
+        det = ["thư mục tạm=" + TMP]
+        for x in log:
+            if x.startswith("list-langs"):
+                x = "có tiếng Việt" if ",vie" in x else "THIẾU gói tiếng Việt (vie)"
+            elif not any(k in x for k in ("tess=", "Ghostscript", "GS_render", "no_png",
+                                          "NO_TXT", "ret=", "LỖI")):
+                continue
+            if x not in det:
+                det.append(x)
+        msg += "\n\nChi tiết (chụp màn hình gửi người hỗ trợ): " + " | ".join(det[-8:])
         return jsonify({"ok": False, "debug": log, "msg": msg})
 
     # Thiếu gói tiếng Việt → vẫn trả kết quả nhưng kèm cảnh báo
@@ -119,11 +157,23 @@ def _rm(p):
         pass
 
 
+RUN_ERR = []
+
+
 def _run(cmd, timeout=180):
+    kw = {}
+    if os.name == "nt":
+        kw["creationflags"] = 0x08000000          # CREATE_NO_WINDOW
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        r = subprocess.run(cmd, capture_output=True, timeout=timeout,
+                           stdin=subprocess.DEVNULL, **kw)
+        if r.returncode != 0:
+            err = (r.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+            RUN_ERR.append("%s ret=%d %s" % (os.path.basename(str(cmd[0])), r.returncode,
+                                             (err[-1] if err else "")[:160]))
         return r.returncode, (r.stdout or b"").decode("utf-8", "replace")
-    except Exception:
+    except Exception as e:
+        RUN_ERR.append("%s LỖI %s" % (os.path.basename(str(cmd[0])), str(e)[:160]))
         return -1, ""
 
 
@@ -456,8 +506,9 @@ def _read_txt(p):
 #  TÌM PHẦN MỀM NGOÀI
 # ══════════════════════════════════════════════════════════
 def find_gs():
-    base = r"C:\Program Files\gs"
-    if os.path.isdir(base):
+    for base in (r"C:\Program Files\gs", r"C:\Program Files (x86)\gs"):
+        if not os.path.isdir(base):
+            continue
         for d in sorted(os.listdir(base), reverse=True):
             for sub in (r"bin\gswin64c.exe", r"bin\gswin32c.exe"):
                 p = os.path.join(base, d, sub)
@@ -471,8 +522,15 @@ def find_gs():
 
 
 def find_tess():
+    la = os.environ.get("LOCALAPPDATA", "")
     for p in (r"C:\Program Files\Tesseract-OCR\tesseract.exe",
-              r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"):
+              r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+              os.path.join(la, "Programs", "Tesseract-OCR", "tesseract.exe") if la else "",
+              os.path.join(la, "Tesseract-OCR", "tesseract.exe") if la else "",
+              os.path.join(os.environ.get("TESSERACT_DIR", ""), "tesseract.exe")
+              if os.environ.get("TESSERACT_DIR") else ""):
+        if not p:
+            continue
         if os.path.exists(p):
             return p
     return shutil.which("tesseract") or ""
