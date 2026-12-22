@@ -490,7 +490,11 @@ def _read_tsv(path):
             if cur:
                 rows.append(cur)
             cur_key, cur = key, []
-        cur.append([txt, int(c[6]), int(c[7]), int(c[8]), int(c[9])])
+        try:
+            conf = float(c[10])
+        except Exception:
+            conf = 0.0
+        cur.append([txt, int(c[6]), int(c[7]), int(c[8]), int(c[9]), conf])
     if cur:
         rows.append(cur)
     return rows
@@ -510,10 +514,7 @@ def _line_text(words):
 
 def _ocr_page(tess, png, base, lang, td_arg, log, tag, env):
     """Một lượt tesseract (psm 6) xuất TSV → chữ + vị trí; sửa riêng số điện thoại."""
-    _run([tess, png, base, "-l", lang] + td_arg + ["--psm", "6", "--oem", "1", "tsv"],
-         env=env)
-    lines = _read_tsv(base + ".tsv")
-    _rm(base + ".tsv")
+    lines = _ocr_with_italic(tess, png, base, lang, td_arg, env, log, tag)
     text = "\n".join(_line_text(l) for l in lines)
     vc = len(VIET_RE.findall(text))
     if vc < 10:
@@ -533,6 +534,129 @@ def _ocr_page(tess, png, base, lang, td_arg, log, tag, env):
         log.append("%s sdt_fix LỖI %s" % (tag, str(e)[:80]))
     log.append("%s chars=%d viet=%d" % (tag, len(text.strip()), vc))
     return text
+
+
+# ── Chữ in nghiêng: đọc thêm 1 lượt trên ảnh đã nắn thẳng, lấy dòng tự tin hơn ──
+ITALIC_K = 0.2                     # tan(~11°), độ nghiêng thường gặp của chữ in nghiêng
+
+
+def _line_conf(words):
+    n = sum(len(w[0]) for w in words)
+    return (sum(w[5] * len(w[0]) for w in words) / n) if n else 0.0
+
+
+LOWCONF = 82                       # dòng có độ tin cậy dưới mức này → đọc lại bản nắn nghiêng
+
+
+def _ocr_with_italic(tess, png, base, lang, td_arg, env, log, tag):
+    """Lượt chính cả trang; chỉ những dòng đọc KÉM TỰ TIN mới được cắt ra, nắn thẳng
+    chữ nghiêng, ghép thành 1 ảnh nhỏ và đọc lại 1 lượt → lấy bản tự tin hơn."""
+    _run([tess, png, base, "-l", lang] + td_arg + ["--psm", "6", "--oem", "1", "tsv"],
+         env=env)
+    main = _read_tsv(base + ".tsv")
+    _rm(base + ".tsv")
+    weak = [i for i, ws in enumerate(main)
+            if len("".join(w[0] for w in ws)) >= 3 and _line_conf(ws) < LOWCONF]
+    if not weak:
+        log.append("%s italic_lines=0/0" % tag)
+        return main
+    try:
+        from PIL import Image, ImageOps
+        im = Image.open(png).convert("L")
+    except Exception as e:
+        log.append("%s italic LỖI %s" % (tag, str(e)[:60]))
+        return main
+    K = ITALIC_K
+    gap = 50
+    parts = []                      # (ảnh, i dòng, trái, trên gốc, ext, ch)
+    for i in weak:
+        ws = main[i]
+        l = max(0, min(w[1] for w in ws) - 12)
+        t = max(0, min(w[2] for w in ws) - 10)
+        r_ = min(im.size[0], max(w[1] + w[3] for w in ws) + 12)
+        b_ = min(im.size[1], max(w[2] + w[4] for w in ws) + 10)
+        crop = im.crop((l, t, r_, b_))
+        cw, ch = crop.size
+        ext = int(K * ch) + 6
+        c2 = ImageOps.expand(crop, border=(ext, 0, ext, 0), fill=255)
+        c2 = c2.transform(c2.size, Image.AFFINE, (1, K, -K * ch / 2.0, 0, 1, 0),
+                          resample=Image.BICUBIC, fillcolor=255)
+        parts.append((c2, i, l, t, ext, ch))
+    Wd = max(p_[0].size[0] for p_ in parts) + 2 * gap
+    Hd = sum(p_[0].size[1] for p_ in parts) + gap * (len(parts) + 1)
+    sheet = Image.new("L", (Wd, Hd), 255)
+    y = gap
+    pos = []
+    for c2, i, l, t, ext, ch in parts:
+        sheet.paste(c2, (gap, y))
+        pos.append((y, y + c2.size[1], i, l, t, ext, ch))
+        y += c2.size[1] + gap
+    sh = base + "_it.png"
+    sheet.save(sh)
+    _run([tess, sh, base + "_it", "-l", lang] + td_arg + ["--psm", "6", "--oem", "1", "tsv"],
+         env=env)
+    ital = _read_tsv(base + "_it.tsv")
+    _rm(base + "_it.tsv")
+    _rm(sh)
+    # gom các dòng của lượt nghiêng về đúng dòng gốc, đổi toạ độ về ảnh gốc
+    got = {}
+    for ws in ital:
+        yc = sum(w[2] + w[4] / 2.0 for w in ws) / len(ws)
+        for (y0, y1, i, l, t, ext, ch) in pos:
+            if y0 <= yc <= y1:
+                for w in ws:
+                    yl = (w[2] + w[4] / 2.0) - y0
+                    xs = (w[1] - gap) + K * yl - K * ch / 2.0 - ext
+                    w[1] = int(xs + l)
+                    w[2] = int(w[2] - y0 + t)
+                got.setdefault(i, []).extend(ws)
+                break
+    used = 0
+    for i, ws2 in got.items():
+        ws2.sort(key=lambda w: w[1])
+        ws = main[i]
+        t1 = " ".join(w[0] for w in ws)
+        t2 = " ".join(w[0] for w in ws2)
+        if _line_conf(ws2) > _line_conf(ws) + 6 and abs(len(t2) - len(t1)) < 0.4 * max(8, len(t1)):
+            main[i] = ws2
+            used += 1
+    log.append("%s italic_lines=%d/%d" % (tag, used, len(weak)))
+    return main
+
+
+def _vote_digits(cands):
+    """Bỏ phiếu từng chữ số (số bất kỳ: năm sinh, ngày...) giữa các lần đọc."""
+    vals = [c for c in cands if c]
+    if not vals:
+        return ""
+    lens = {}
+    for v in vals:
+        lens[len(v)] = lens.get(len(v), 0) + 1
+    L = max(lens, key=lambda k: (lens[k], -abs(k - len(vals[-1]))))
+    same = [v for v in vals if len(v) == L]
+    out = ""
+    for i in range(L):
+        cnt = {}
+        for v in same:
+            cnt[v[i]] = cnt.get(v[i], 0) + 1
+        best = max(cnt.values())
+        for v in same:
+            if cnt[v[i]] == best:
+                out += v[i]
+                break
+    return out
+
+
+def _put_digits(text, digits):
+    """Thay lần lượt các chữ số trong text bằng digits (giữ dấu / . -)."""
+    if sum(ch.isdigit() for ch in text) != len(digits):
+        return digits
+    it = iter(digits)
+    return "".join(next(it) if ch.isdigit() else ch for ch in text)
+
+
+BIRTH_LABEL = (r"(?:n[ăaắâãằ]m|ng[àaáả]y)[,\s]*(?:th[áa]ng[,\s]*)?(?:n[ăaắâã]m[,\s]*)?s[iíìỉĩ]nh"
+               r"|s[iíìỉĩ]nh\s*(?:ng[àaáả]y|n[ăaắâã]m)|\bSN\b")
 
 
 # ── Đọc lại riêng vùng số điện thoại / IMEI / IMSI, bỏ phiếu từng chữ số ──
@@ -615,11 +739,11 @@ def _batch_reads(tess, png, boxes, base, td_arg, env):
         sheet.save(fn)
         _, out = _run([tess, fn, "stdout", "-l", "eng"] + td_arg +
                       ["--psm", "6", "--oem", "1",
-                       "-c", "tessedit_char_whitelist=0123456789.,;-()+ "],
+                       "-c", "tessedit_char_whitelist=0123456789.,;-()+/ "],
                       env=env, timeout=60)
         _rm(fn)
         got = [re.sub(r"\D", "", ln) for ln in out.splitlines()]
-        got = [g for g in got if len(g) >= 6]
+        got = [g for g in got if len(g) >= 4]
         if len(got) == len(boxes):
             for i, g in enumerate(got):
                 reads[i].append(g)
@@ -627,10 +751,11 @@ def _batch_reads(tess, png, boxes, base, td_arg, env):
 
 
 def _fix_phone_lines(tess, png, base, lines, td_arg, env, log, tag):
-    todo = []                        # (dòng, nhóm chỉ số từ, số đọc lần đầu)
+    todo = []                        # (dòng, nhóm chỉ số từ, số đọc lần đầu, loại)
     for li, words in enumerate(lines):
         lt = " ".join(w[0] for w in words)
-        if not re.search(PHONE_LABEL + r"|li[êe]n\s*h[êệe]", lt, re.I) \
+        is_birth = bool(re.search(BIRTH_LABEL, lt, re.I))
+        if not is_birth and not re.search(PHONE_LABEL + r"|li[êe]n\s*h[êệe]", lt, re.I) \
            and not any(re.fullmatch(r"[\d.\s]{9,}", w[0]) for w in words):
             continue
         groups, cur = [], []
@@ -646,11 +771,13 @@ def _fix_phone_lines(tess, png, base, lines, td_arg, env, log, tag):
         for g in groups:
             main = re.sub(r"\D", "", "".join(words[i][0] for i in g).translate(_OCR_DIGIT))
             if len(main) >= 8:
-                todo.append((li, g, main))
+                todo.append((li, g, main, "sdt"))
+            elif is_birth and len(main) >= 4:
+                todo.append((li, g, main, "ns"))
     if not todo:
         return False
     boxes = []
-    for li, g, main in todo:
+    for li, g, main, kind in todo:
         ws = lines[li]
         l = min(ws[i][1] for i in g)
         t = min(ws[i][2] for i in g)
@@ -658,14 +785,25 @@ def _fix_phone_lines(tess, png, base, lines, td_arg, env, log, tag):
         b_ = max(ws[i][2] + ws[i][4] for i in g)
         boxes.append((l, t, r_ - l, b_ - t))
     reads = _batch_reads(tess, png, boxes, base, td_arg, env)
-    for (li, g, main), rd in zip(todo, reads):
+    for (li, g, main, kind), rd in zip(todo, reads):
+        ws = lines[li]
+        if kind == "ns":
+            best = _vote_digits(rd + [main])
+            if not best:
+                continue
+            orig = "".join(ws[i][0] for i in g)
+            if best != main:
+                log.append("%s namsinh %s->%s" % (tag, main, best))
+            ws[g[0]][0] = _put_digits(orig.translate(_OCR_DIGIT), best)
+            for i in g[1:]:
+                ws[i][0] = ""
+            continue
         best = _vote(rd + [main])
         if not best:
             continue
         n_main, _ = _norm_phone(main)
         if best != n_main:
             log.append("%s sdt %s->%s" % (tag, n_main, best))
-        ws = lines[li]
         ws[g[0]][0] = best
         for i in g[1:]:
             ws[i][0] = ""
@@ -759,6 +897,11 @@ def match_tinhchat(t):
             if v in l:
                 return k
     return ""
+
+
+# "Họ và tên lãnh đạo ...:", "Lãnh đạo phòng yêu cầu:", "Lãnh đạo đơn vị yêu cầu:"
+LD_LABEL = r"(?:[Hh]ọ\s+(?:và\s+)?[Tt]ên\s+)?[Ll]ãnh\s*đạo[^:\n]{0,40}:"
+CB_LABEL = r"(?:[Hh]ọ\s+(?:và\s+)?[Tt]ên\s+)?[Cc]án\s*bộ\s+(?:phối\s*hợp|th[ựu]c\s*hi[ệe]n|tr[ựu]c\s*ti[ếe]p)[^:\n]{0,30}:"
 
 
 def find_namsinh(lines):
@@ -1087,8 +1230,13 @@ def parse(raw, tab="gs"):
         val = re.split(r"[Tt]h[ôo]ng\s+tin\s+kh[áa]c", val)[0]
         for k in range(i + 1, n_l):
             nx = lines[k]
-            # dừng trước dòng gạch đầu dòng mới hoặc mục "Thông tin khác"
-            if re.match(r"^\s*[-–—•+]\s*", nx):
+            # nội dung dài sang trang sau: bỏ dòng đánh dấu trang, số trang
+            if re.match(r"^-{2,}\s*TRANG\s+\d+\s*-{2,}$", nx) \
+               or re.match(r"^[-–\s]*(?:[Tt]rang\s*)?\d{1,2}(?:\s*/\s*\d{1,2})?[-–\s]*$", nx) \
+               or re.match(r"^[\W_]{1,4}$", nx):
+                continue
+            # dừng trước gạch đầu dòng mục mới (vd "- Điện thoại:", "- Quê quán:")
+            if re.match(r"^\s*[-–—•+]\s*[^:]{1,45}:", nx):
                 break
             if re.search(r"[Tt]h[ôo]ng\s+tin\s+kh[áa]c", nx):
                 pre = re.split(r"[-–—•]?\s*[Tt]h[ôo]ng\s+tin\s+kh[áa]c", nx)[0].strip()
@@ -1114,8 +1262,11 @@ def parse(raw, tab="gs"):
     # ══ 6. SĐT / IMEI / IMSI ══ (bỏ dòng "liên hệ" và số của LĐ/CB phối hợp)
     skip = set()
     for k in range(n_l):
-        if re.search(r"[Hh]ọ\s+(?:và\s+)?[Tt]ên\s+(lãnh\s*đạo|cán\s*bộ)", lines[k]):
-            skip.update(range(k, min(k + 3, n_l)))
+        if re.search(LD_LABEL + "|" + CB_LABEL, lines[k]):
+            for j in range(k, min(k + 6, n_l)):
+                if j > k and re.search(r"[Hh]ọ\s+(?:và\s+)?[Tt]ên(?!\s+(?:lãnh|cán))", lines[j]):
+                    break
+                skip.add(j)
     # ưu tiên dòng "Điện thoại di động"
     i = find_line(r"[Đđ]i[ệe]n\s+tho[aạ]i\s+di\s+đ[oộ]ng")
     sdt, ok = ("", False)
@@ -1212,14 +1363,16 @@ def parse(raw, tab="gs"):
         idx = find_line(label_re)
         if idx < 0:
             return ""
-        mm = re.search(label_re + r"[^:]*:\s*(.*)$", lines[idx])
+        mm = re.search(label_re + r"\s*(.*)$", lines[idx])
         ten = mm.group(1) if mm else after_colon(lines[idx])
         ten = re.split(r"\s+[Cc]hức\s*vụ|\s+[Đđ]ơn\s*vị|\s{3,}", ten)[0].strip(" \t.,;:-")
-        ten = re.split(r"\s*[-–,;]?\s*(?:[Đđ]i[ệe]n\s*tho[aạ]i|S[ĐD]T|ĐT)\b", ten)[0]
+        ten = re.split(r"\s*[-–,;]?\s*(?:[Ss][ốo]\s*)?(?:[Đđ]i[ệe]n\s*tho[aạ]i|S[ĐD]T|ĐT)\b", ten)[0]
         ten = re.sub(r"[\d.\s]{9,}$", "", ten).strip(" \t.,;:-")
         sdt = ""
-        for k in range(idx, min(idx + 3, n_l)):
-            if k > idx and re.search(r"[Hh]ọ\s+(?:và\s+)?[Tt]ên", lines[k]):
+        for k in range(idx, min(idx + 6, n_l)):
+            if k > idx and (re.search(r"[Hh]ọ\s+(?:và\s+)?[Tt]ên", lines[k])
+                            or re.search(r"(?:[Ll]ãnh\s*đạo|[Cc]án\s*bộ)[^:]{0,40}:", lines[k])
+                            or re.match(r"^\s*(\d+|[IVX]+)\.\s", lines[k])):
                 break
             m = re.search(r"[Đđ]i[ệe]n\s*tho[aạ]i|S[ĐD]T|\bĐT\b", lines[k])
             seg = lines[k][m.end():] if m else (lines[k] if k == idx else "")
@@ -1238,8 +1391,8 @@ def parse(raw, tab="gs"):
     except Exception:
         r["lucluong"] = ""
 
-    part_ld = person(r"[Hh]ọ\s+(?:và\s+)?[Tt]ên\s+lãnh\s*đạo", "LĐ")
-    part_cb = person(r"[Hh]ọ\s+(?:và\s+)?[Tt]ên\s+cán\s*bộ", "CB")
+    part_ld = person(LD_LABEL, "LĐ")
+    part_cb = person(CB_LABEL, "CB")
     if part_ld and part_cb:
         r["phoihop"] = part_ld + "/(" + part_cb + ")"
     elif part_ld:
