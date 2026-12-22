@@ -640,6 +640,9 @@ def _vote_digits(cands):
         for v in same:
             cnt[v[i]] = cnt.get(v[i], 0) + 1
         best = max(cnt.values())
+        if cnt.get("1", 0) >= 2 and "7" in cnt:
+            out += "1"
+            continue
         for v in same:
             if cnt[v[i]] == best:
                 out += v[i]
@@ -694,6 +697,9 @@ def _vote(cands):
         for v in same:
             cnt[v[i]] = cnt.get(v[i], 0) + 1
         best = max(cnt.values())
+        if cnt.get("1", 0) >= 2 and "7" in cnt:
+            out += "1"
+            continue
         # hoà phiếu → ưu tiên lần đọc riêng vùng số (góc 0°), rồi góc nghiêng, rồi lần đọc chính
         for v in same:
             if cnt[v[i]] == best:
@@ -702,7 +708,7 @@ def _vote(cands):
     return out
 
 
-_SHEARS = (0.0, 0.15)          # giữ nguyên + nắn nghiêng ~8,5° (chữ in nghiêng)
+_SHEARS = (0.0, 0.15, 0.3)     # giữ nguyên + nắn nghiêng ~8,5° và ~17° (chữ in nghiêng)
 
 
 def _batch_reads(tess, png, boxes, base, td_arg, env):
@@ -752,9 +758,11 @@ def _batch_reads(tess, png, boxes, base, td_arg, env):
 
 def _fix_phone_lines(tess, png, base, lines, td_arg, env, log, tag):
     todo = []                        # (dòng, nhóm chỉ số từ, số đọc lần đầu, loại)
+    prev_birth = False
     for li, words in enumerate(lines):
         lt = " ".join(w[0] for w in words)
-        is_birth = bool(re.search(BIRTH_LABEL, lt, re.I))
+        is_birth = bool(re.search(BIRTH_LABEL, lt, re.I)) or prev_birth
+        prev_birth = bool(re.search(BIRTH_LABEL, lt, re.I)) and not re.search(r"\d", lt)
         if not is_birth and not re.search(PHONE_LABEL + r"|li[êe]n\s*h[êệe]", lt, re.I) \
            and not any(re.fullmatch(r"[\d.\s]{9,}", w[0]) for w in words):
             continue
@@ -931,6 +939,79 @@ def find_namsinh(lines):
         if my:
             return my.group(1)
     return ""
+
+
+_YEAR_FIX = str.maketrans({"O": "0", "o": "0", "D": "0", "Q": "0", "I": "1", "l": "1",
+                           "|": "1", "!": "1", "S": "5", "B": "8", "g": "9", "Z": "2"})
+
+
+def _find_year(txt):
+    """Tìm năm sinh (hoặc ngày sinh) trong chuỗi giá trị, chịu lỗi OCR chữ↔số."""
+    t = re.sub(r"\b[0-9OoDQIl|!SBZg]{4}\b",
+               lambda m: m.group(0).translate(_YEAR_FIX)
+               if sum(c.isdigit() for c in m.group(0)) >= 2 else m.group(0), txt)
+    t = re.sub(r"(?<=\d)\s(?=\d)", "", t)
+    md = re.search(r"(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*((?:19|20)\d{2})", t)
+    if md:
+        return "%d/%d/%s" % (int(md.group(1)), int(md.group(2)), md.group(3))
+    my = re.search(r"(?<!\d)((?:19[2-9]|20[0-2])\d)(?!\d)", t)
+    return my.group(1) if my else ""
+
+
+_ID_LABEL = re.compile(r"[Hh][ọo]\s*(?:và\s*)?[Tt][êe]n(?P<rest>[^:\n]{0,90}?)\s*:\s*(?P<val>.*)$")
+
+
+def parse_identity(lines):
+    """Nhãn gộp: "Họ và tên, tên gọi khác, năm sinh, nam/nữ: Phạm Văn A, Tý, 1983, Nam"
+    (nhãn có thể xuống dòng; giá trị có thể nằm ở dòng dưới). Trả về (họ tên, năm sinh)."""
+    n = len(lines)
+    for k in range(n):
+        ln = lines[k]
+        if not re.search(r"[Hh][ọo]\s*(?:và\s*)?[Tt][êe]n", ln) \
+           or re.search(r"lãnh\s*đạo|cán\s*bộ", ln, re.I):
+            continue
+        txt, used = ln, 1
+        if ":" not in ln and k + 1 < n:            # nhãn bị xuống dòng
+            txt, used = ln + " " + lines[k + 1], 2
+        m = _ID_LABEL.search(txt)
+        if not m:
+            continue
+        rest = m.group("rest")
+        if not re.search(r"t[êe]n\s*g[oọ]i|n[ăa]m\s*s[iíỉ]nh|s[iíỉ]nh|nam\s*/\s*n[ữu]|gi[ớo]i",
+                         rest, re.I):
+            return "", ""                           # nhãn thường → để logic cũ xử lý
+        labs = ["ten"]
+        for part in re.split(r"[,;/]|\bvà\b", rest):
+            pl = part.strip().lower()
+            if not pl:
+                continue
+            if re.search(r"g[oọ]i", pl):
+                labs.append("khac")
+            elif re.search(r"s[iíỉ]nh", pl):
+                labs.append("ns")
+            elif re.search(r"nam|n[ữu]|gi[ớo]i", pl):
+                if "gt" not in labs:
+                    labs.append("gt")
+        val = m.group("val").strip()
+        j = k + used
+        while j < n and len(val) < 120 and not re.search(r"(?:19|20)\d\d|[A-Za-zÀ-ỹ]{2}.*[,;]", val):
+            if re.match(r"^\s*(?:\d{1,2}[.)]|[-–•+])\s", lines[j]) or ":" in lines[j]:
+                break
+            val = (val + " " + lines[j]).strip()
+            j += 1
+        if not val and j < n:
+            val = lines[j].strip()
+        parts = [x.strip(" \t.:-") for x in re.split(r"[;,]", val)]
+        parts = [x for x in parts if x]
+        ten = parts[0] if parts else ""
+        ten = re.split(r"\s*\(|\s+(?:19|20)\d\d|\s+(?:Nam|Nữ)\b|\s{3,}", ten)[0].strip(" .,-")
+        ns = ""
+        if "ns" in labs and len(parts) >= len(labs):
+            ns = _find_year(parts[labs.index("ns")])
+        if not ns:
+            ns = _find_year(val)
+        return ten, ns
+    return "", ""
 
 
 def norm_d(d):
@@ -1179,6 +1260,12 @@ def parse(raw, tab="gs"):
         r["kyhieu"] = ngay
 
     # ══ 2. HỌ VÀ TÊN ══ (tránh nhầm "Họ và tên lãnh đạo / cán bộ")
+    i_ht = -1
+    for k in range(n_l):
+        if re.search(r"[Hh][ọo]\s+(?:và\s+)?[Tt]ên", lines[k]) \
+           and not re.search(r"lãnh\s*đạo|cán\s*bộ", lines[k], re.I):
+            i_ht = k
+            break
     i = -1
     for k in range(n_l):
         if re.search(r"[Hh]ọ\s+(?:và\s+)?[Tt]ên\s*:", lines[k]) \
@@ -1284,7 +1371,13 @@ def parse(raw, tab="gs"):
     r["sdt"] = sdt
 
     # ══ 6b. NĂM SINH ══
-    r["namsinh"] = find_namsinh(lines)
+    id_ten, id_ns = parse_identity(lines)
+    if id_ten and not r["hoten"]:
+        r["hoten"] = id_ten
+    r["namsinh"] = id_ns or find_namsinh(lines)
+    if not r["namsinh"] and i_ht >= 0:
+        # dự phòng: năm đứng riêng trong dòng họ tên / 2 dòng sau
+        r["namsinh"] = _find_year(" ".join(lines[i_ht:i_ht + 3]))
 
     # ══ 7. NGÀY BẮT ĐẦU + KẾT THÚC ══
     i = find_line(r"[Tt]ừ\s+ng[àa]y|[Tt]ừ\s+\d+\s*gi[ờo]|[Tt]h[ờo]i\s+h[aạ]n")
