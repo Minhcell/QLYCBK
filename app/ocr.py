@@ -319,8 +319,30 @@ def pdf_text(path):
                 return text
 
     # 3. Tự bóc text từ stream PDF (FlateDecode)
+    #    PDF scan (chỉ có ảnh, không có font) → bỏ qua ngay: quét regex trên ảnh
+    #    nhiều MB rất chậm (trước đây mất 5–20 giây mỗi file).
+    if b"/Font" not in data:
+        return ""
     text = ""
-    for st in re.findall(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
+    streams = []
+    pos = 0
+    while len(streams) < 400:
+        a = data.find(b"stream", pos)
+        if a < 0:
+            break
+        if data[a - 3:a] == b"end":
+            pos = a + 6
+            continue
+        b_ = data.find(b"endstream", a + 6)
+        if b_ < 0:
+            break
+        head = data[max(0, a - 400):a]
+        pos = b_ + 9
+        if b"/Image" in head[head.rfind(b"<<"):] or b_ - a > 3000000:
+            continue                       # luồng ảnh → không có chữ
+        st = data[a + 6:b_].lstrip(b"\r\n").rstrip(b"\r\n")
+        streams.append(st)
+    for st in streams:
         dec = None
         for fn in (lambda x: zlib.decompress(x),
                    lambda x: zlib.decompress(x, -15)):
