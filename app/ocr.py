@@ -1036,6 +1036,61 @@ def parse_identity(lines):
     return "", ""
 
 
+_DV_CODE = re.compile(r"(?<![A-Za-z0-9])P[\s.]*([AC])[\s.]*([0-9OoDQ]{2})(?![0-9])", re.I)
+_DV_LABEL = re.compile(r"^[\s\-–•+*]*(?:\d{1,2}\s*[.)]\s*)?[ĐđD][ơoớờ]n\s*v[ịiì]"
+                       r"(?P<yc>\s*(?:y[êe]u\s*c[ầa]u|đ[ềe]\s*ngh[ịi]|y\s*/\s*c|ch[ủu]\s*tr[ìi]))?"
+                       r"[^:\n]{0,12}?:\s*(?P<v>.*)$", re.I)
+
+
+def _dv_code(txt):
+    m = _DV_CODE.search(txt or "")
+    if not m:
+        return ""
+    d = m.group(2).translate(str.maketrans({"O": "0", "o": "0", "D": "0", "Q": "0"}))
+    return "P" + m.group(1).upper() + d
+
+
+def find_donvi(lines, kyhieu=""):
+    """Đơn vị yêu cầu: cấp phòng → mã (PC02, PA05...); cấp phường/xã → nguyên tên."""
+    best = None                      # (ưu tiên, giá trị)
+    for ln in lines:
+        m = _DV_LABEL.match(ln)
+        if not m:
+            continue
+        v = m.group("v")
+        v = re.split(r"\s{3,}|;|\s[-–]\s*(?:[Ss][ốo]\s*)?(?:[Đđ]i[ệe]n\s*tho|S[ĐD]T|ĐT)"
+                     r"|\s(?:[Ss][ốo]\s*)?(?:[Đđ]i[ệe]n\s*tho[aạ]i|S[ĐD]T)\b", v)[0]
+        v = v.strip(" \t.,:;-–")
+        if len(v) < 2:
+            continue
+        pr = 0 if m.group("yc") else 1
+        if best is None or pr < best[0]:
+            best = (pr, v)
+        if pr == 0:
+            break
+    if best:
+        v = best[1]
+        code = _dv_code(v)
+        if code:
+            return code
+        v = re.sub(r"^(?:[Pp]hòng)\s+(?=[Cc]ông\s*an)", "", v)
+        if re.match(r"[Pp]h[òo]ng\b", v) and _dv_code(kyhieu):
+            return _dv_code(kyhieu)          # cấp phòng ghi tên đầy đủ → lấy mã theo số VB
+        return v
+    code = _dv_code(kyhieu)
+    if code:
+        return code
+    # Tiêu đề góc trái: "CÔNG AN PHƯỜNG TRẢNG DÀI", "CÔNG AN XÃ ..."
+    for ln in lines[:10]:
+        m = re.search(r"(C[ÔO]NG\s*AN\s+(?:PH[ƯU][ỜO]NG|X[ÃA]|TH[ỊI]\s*TR[ẤA]N|ĐẶC\s*KHU)\s+[^\d,;:]{2,40})",
+                      ln, re.I)
+        if m:
+            t = re.split(r"\s{3,}|C[ỘO]NG\s+H[ÒO]A", m.group(1))[0].strip(" .,-")
+            t = _title(t).replace("Công An", "Công an")
+            return re.sub(r"\s(Phường|Xã|Thị Trấn|Đặc Khu)\s", lambda m: " " + m.group(1).lower() + " ", t)
+    return ""
+
+
 def norm_d(d):
     d = str(d).strip().replace("-", "/").replace(".", "/")
     p = d.split("/")
@@ -1224,7 +1279,7 @@ def parse(raw, tab="gs"):
 
     r = {"kyhieu": "", "hoten": "", "doituong": "", "tinhchat": "",
          "noidung": "", "sdt": "", "ngaynhan": "", "ngayxong": "", "phoihop": "",
-         "namsinh": ""}
+         "namsinh": "", "donvi": ""}
 
     def find_line(pat):
         for idx in range(n_l):
@@ -1502,7 +1557,8 @@ def parse(raw, tab="gs"):
 
     try:
         import import_reader as _ir
-        r["lucluong"] = _ir.detect_lucluong("", "", r["tinhchat"], r["doituong"])
+        r["donvi"] = find_donvi(lines, r.get("kyhieu", ""))
+        r["lucluong"] = _ir.detect_lucluong(r["donvi"], "", r["tinhchat"], r["doituong"])
     except Exception:
         r["lucluong"] = ""
 

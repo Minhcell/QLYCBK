@@ -867,7 +867,7 @@ table tbody tr:hover td{background:#f5f8ff;}
           <th>#</th><th>File scan</th><th>Ký Hiệu</th><th>Họ Tên</th><th>Năm Sinh</th>
           <th id="bt-th-sdt">SĐT</th><th>T.Chất</th><th>Lực Lượng</th><th>Đối Tượng</th>
           <th>Nội Dung VV</th><th id="bt-th-bd">Ngày BĐ</th><th id="bt-th-kt">Ngày KT</th>
-          <th>LĐ/CB Phối Hợp</th><th>Trạng thái</th><th></th>
+          <th>Đơn Vị Y/C</th><th>LĐ/CB Phối Hợp</th><th>Trạng thái</th><th></th>
         </tr></thead>
         <tbody id="bt-body"></tbody>
       </table></div>
@@ -2428,6 +2428,7 @@ const OCR_LABELS = {
   kyhieu:   'Ký Hiệu YC',
   hoten:    'Họ Tên',
   namsinh:  'Năm Sinh',
+  donvi:    'Đơn Vị Y/C',
   lucluong: 'Lực Lượng',
   doituong: 'Loại Đối Tượng',
   tinhchat: 'Tính Chất',
@@ -2450,8 +2451,33 @@ function ocrDrop(e, tab)     {
 // NHIỀU FILE SCAN CÙNG LÚC → XEM TRƯỚC, SỬA, LƯU TẤT CẢ
 // ═══════════════════════════════════════════════════════
 const BT_FIELDS = ['kyhieu','hoten','namsinh','sdt','tinhchat','lucluong','doituong',
-                   'noidung','ngaynhan','ngayxong','phoihop'];
+                   'noidung','ngaynhan','ngayxong','donvi','phoihop'];
 let bt = {tab:'gs', rows:[], busy:false, saving:false};
+
+// Chọn đơn vị trong danh mục: khớp đúng → khớp mã (PC02) → khớp tên bỏ dấu; không có thì thêm mới
+function dvNorm(x) {
+  return (x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .toLowerCase().replace(/\bcong an\b|\bca\b|\bphong\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function dvMatch(sel, v) {
+  if (!sel || !v) return null;
+  const want = v.trim().toLowerCase(), code = /^p[ac]\d\d$/i.test(v.trim()) ? want : '';
+  const opts = Array.from(sel.options).filter(o => o.value);
+  let o = opts.find(o => o.value.trim().toLowerCase() === want || o.text.trim().toLowerCase() === want);
+  if (!o && code) o = opts.find(o => new RegExp('(^|[^a-z0-9])' + code + '([^0-9]|$)', 'i').test(o.text + ' ' + o.value));
+  if (!o && !code) {
+    const n = dvNorm(v);
+    if (n) o = opts.find(o => dvNorm(o.text) === n || dvNorm(o.value) === n);
+  }
+  return o || null;
+}
+function dvSelect(sel, v) {
+  if (!sel || !v) return;
+  const o = dvMatch(sel, v);
+  if (o) { sel.value = o.value; return; }
+  const n = document.createElement('option');
+  n.value = v; n.text = v; sel.appendChild(n); sel.value = v;
+}
 
 function ocrPick(tab, files) {
   const list = Array.from(files || []).filter(f => /\.(pdf|jpe?g|png|docx?)$/i.test(f.name));
@@ -2464,6 +2490,7 @@ function ocrPick(tab, files) {
 function btOptions(tab, key, cur) {
   const src = $(`${tab}-${key}`);
   let h = '', found = false;
+  if (key === 'donvi' && cur && src) { const o = dvMatch(src, cur); if (o) cur = o.value; }
   const want = (cur || '').trim().toLowerCase();
   if (src) for (const o of src.options) {
     const sel = want && (o.value.trim().toLowerCase() === want || o.text.trim().toLowerCase() === want);
@@ -2500,6 +2527,7 @@ function btRowHtml(r, i) {
     <td><textarea data-k="noidung" data-i="${i}" rows="2" oninput="btEdit(this)">${esc(r.d.noidung || '')}</textarea></td>
     <td>${inp('ngaynhan', 'dd/mm/yyyy', 85)}</td>
     <td>${inp('ngayxong', t === 'xm' ? 'dd/mm - dd/mm/yyyy' : 'dd/mm/yyyy', t === 'xm' ? 130 : 85)}</td>
+    <td>${sel('donvi')}</td>
     <td>${inp('phoihop', 'LĐ/CB phối hợp', 150)}</td>
     <td class="bt-st">${stTxt}</td>
     <td>${r.state === 'saved' ? '' : `<button class="btn btn-ghost btn-sm" title="Bỏ file này" onclick="btRemove(${i})" style="pointer-events:auto">✕</button>`}</td>
@@ -2749,6 +2777,9 @@ function ocrFill(tab) {
   if (d.ngayxong) setVal(`${tab}-ngayxong`,  d.ngayxong);
   if (d.phoihop)  setVal(`${tab}-phoihop`,   d.phoihop);
   if (d.lucluong) setVal(`${tab}-lucluong`,  d.lucluong);
+
+  // Dropdown: đơn vị yêu cầu (mã phòng PC02/PA05... hoặc tên phường/xã)
+  if (d.donvi) dvSelect($(`${tab}-donvi`), d.donvi);
 
   // Dropdown: doituong (so khớp không phân biệt hoa/thường)
   if (d.doituong) {
