@@ -15,7 +15,7 @@ from flask import (Flask, jsonify, request, send_from_directory, session)
 
 import db
 import import_reader as ir
-from helpers import date_to_ts, ts_to_date, s as S, i as I
+from helpers import date_to_ts, ts_to_date, hom_nay, s as S, i as I
 
 PATHS = {}
 # Khóa hệ thống (do cửa sổ máy chủ bật khi hết hạn hoặc gỡ kích hoạt)
@@ -653,6 +653,7 @@ def a_xm_add():
         return err("Cần đăng nhập để thêm dữ liệu")
     d = _ap_luc(_xm_form())
     d["loaiyc"] = S(request.form.get("loaiyc"))
+    d["ngaynhan"] = d["ngaynhan"] or date_to_ts(hom_nay())
     scan = upload_file("scan", "xm")
 
     warns = []
@@ -838,7 +839,7 @@ def a_parse_import():
         #   → ngày đầu vào Ngày bắt đầu, ngày sau vào Ngày kết thúc
         if "thoigian" in obj:
             bd, kt = ir.split_thoigian(obj.pop("thoigian"))
-            if bd and not obj.get("ngaynhan"):
+            if bd and tab != "xm" and not obj.get("ngaynhan"):
                 obj["ngaynhan"] = bd
             if kt and not obj.get("ngayxong"):
                 # Xác minh: ô "Ngày BĐ - KT" giữ dạng khoảng "bd-kt"
@@ -849,6 +850,8 @@ def a_parse_import():
             obj["namsinh"] = ir.excel_date(obj["namsinh"])
         if "ngaynhan" in obj:
             obj["ngaynhan"] = ir.excel_date(obj["ngaynhan"])
+        if tab == "xm" and not obj.get("ngaynhan"):
+            obj["ngaynhan"] = hom_nay()
         if "ngayxong" in obj:
             v = obj["ngayxong"]
             # Xác minh: cột "Ngày BĐ-KT" là khoảng thời gian dạng chữ
@@ -926,14 +929,14 @@ def a_xm_import():
     added = skipped = 0
     for r in rows:
         hoten = S(r.get("hoten")); sdt = S(r.get("sdt"))
-        ngaynhan = date_to_ts(r.get("ngaynhan"))
+        ngaynhan = date_to_ts(r.get("ngaynhan") or hom_nay())
         ngayxong = S(r.get("ngayxong"))       # lưu nguyên dạng chữ
         key = ir.norm_kyhieu(r.get("kyhieu"))
 
         dup = False
         for ex_ in db.q("SELECT kyhieu FROM xacminh WHERE pylower(TRIM(hoten))=? "
-                        "AND TRIM(sdtxacminh)=? AND ngaynhan=? AND TRIM(ngayxong)=?",
-                        (hoten.lower(), sdt, ngaynhan, ngayxong)):
+                        "AND TRIM(sdtxacminh)=? AND TRIM(ngayxong)=?",
+                        (hoten.lower(), sdt, ngayxong)):
             if ir.norm_kyhieu(ex_["kyhieu"]) == key:
                 dup = True
                 break

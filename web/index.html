@@ -1605,9 +1605,19 @@ function gsSearchClear() {
 // ─────────────────────────────────────────────────
 // XÁC MINH — NHẬP
 // ─────────────────────────────────────────────────
+// Ngày Đến (xác minh) mặc định = ngày hiện tại
+function homNay() {
+  const t = new Date();
+  return `${t.getDate()}/${t.getMonth()+1}/${t.getFullYear()}`;
+}
+document.addEventListener('DOMContentLoaded', () => {
+  if (!val('xm-ngaynhan')) setVal('xm-ngaynhan', homNay());
+});
+
 function xmReset() {
   ['kyhieu','hoten','soca','noidung','sdt','ngaynhan','ngayxong','phoihop','canbo','ghichu','ngayyc','namsinh','loaiyc'].forEach(f=>setVal('xm-'+f,''));
   ['loaidt','tinhchat','doituong','donvi','lucluong'].forEach(f=>setVal('xm-'+f,''));
+  setVal('xm-ngaynhan', homNay());
   $('xm-scan').value=''; $('xm-scan-cur').textContent='';
   $('xm-eid').value='';  $('xm-fmsg').className='fmsg'; $('xm-fmsg').textContent='';
 }

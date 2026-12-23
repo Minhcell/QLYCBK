@@ -1524,6 +1524,13 @@ def parse(raw, tab="gs"):
                 r["ngayxong"] = bd + " - " + kt      # ô "Ngày BĐ - KT"
             elif kt:
                 r["ngayxong"] = kt
+        else:
+            bd, kt = r["ngaynhan"], r["ngayxong"]
+            if bd and kt and "-" not in kt:
+                r["ngayxong"] = bd + " - " + kt
+        # Ngày Đến = ngày thêm yêu cầu, KHÔNG lấy ngày trong BK / thời hạn
+        from helpers import hom_nay
+        r["ngaynhan"] = hom_nay()
     else:
         if bk.get("1"):
             bd, kt = bk["1"]

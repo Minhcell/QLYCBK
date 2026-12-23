@@ -5,6 +5,12 @@ import time
 from datetime import datetime
 
 
+def hom_nay():
+    """Ngày hiện tại của máy chủ, dạng d/m/yyyy (Ngày Đến mặc định — xác minh)."""
+    t = datetime.now()
+    return "%d/%d/%d" % (t.day, t.month, t.year)
+
+
 def date_to_ts(d):
     """dd/mm/yyyy → timestamp (giống dateToTs trong config.php)."""
     if not d:
