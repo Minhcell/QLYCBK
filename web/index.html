@@ -2475,6 +2475,36 @@ function dvNorm(x) {
   return (x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
     .toLowerCase().replace(/\bcong an\b|\bca\b|\bphong\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
 }
+// Khớp gần đúng với danh mục (bỏ dấu, bỏ khoảng trắng) — sửa lỗi OCR "hem nghĩ" → "Hiềm nghi"
+function fzNorm(x) {
+  return (x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd')
+    .toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+function fzRatio(a, b) {
+  if (!a || !b) return 0;
+  const m = a.length, n = b.length;
+  let prev = Array.from({length: n + 1}, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++)
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return 1 - prev[n] / Math.max(m, n);
+}
+function fuzzyOpt(sel, v, cut) {
+  if (!sel || !v) return null;
+  const a = fzNorm(v);
+  if (a.length < 4) return null;
+  let best = null, bs = 0;
+  for (const o of sel.options) {
+    if (!o.value) continue;
+    const sc = Math.max(fzRatio(a, fzNorm(o.text)), fzRatio(a, fzNorm(o.value)));
+    if (sc > bs) { bs = sc; best = o; }
+  }
+  return bs >= (cut || 0.8) ? best : null;
+}
+
 function dvMatch(sel, v) {
   if (!sel || !v) return null;
   const want = v.trim().toLowerCase(), code = /^p[ac]\d\d$/i.test(v.trim()) ? want : '';
@@ -2507,6 +2537,11 @@ function btOptions(tab, key, cur) {
   const src = $(`${tab}-${key}`);
   let h = '', found = false;
   if (key === 'donvi' && cur && src) { const o = dvMatch(src, cur); if (o) cur = o.value; }
+  if ((key === 'doituong' || key === 'tinhchat') && cur && src) {
+    const w = cur.trim().toLowerCase();
+    const exact = Array.from(src.options).some(o => o.value.trim().toLowerCase() === w || o.text.trim().toLowerCase() === w);
+    if (!exact) { const o = fuzzyOpt(src, cur, key === 'doituong' ? 0.78 : 0.8); if (o) cur = o.value; }
+  }
   const want = (cur || '').trim().toLowerCase();
   if (src) for (const o of src.options) {
     const sel = want && (o.value.trim().toLowerCase() === want || o.text.trim().toLowerCase() === want);
@@ -2832,6 +2867,7 @@ function ocrFill(tab) {
           sel.value = opt.value; found = true; break;
         }
       }
+      if (!found) { const fo = fuzzyOpt(sel, d.doituong, 0.78); if (fo) { sel.value = fo.value; found = true; } }
       // Không khớp danh mục → thêm option mới rồi chọn (giữ đúng giá trị OCR)
       if (!found && want) {
         const o = document.createElement('option');
@@ -2853,6 +2889,7 @@ function ocrFill(tab) {
           sel.value = opt.value; found = true; break;
         }
       }
+      if (!found) { const fo = fuzzyOpt(sel, d.tinhchat, 0.8); if (fo) { sel.value = fo.value; found = true; } }
       if (!found && want) {
         const o = document.createElement('option');
         o.value = d.tinhchat; o.text = d.tinhchat;

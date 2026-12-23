@@ -8,6 +8,7 @@ import html
 import os
 import random
 import re
+import sys
 import shutil
 import subprocess
 import time
@@ -373,6 +374,39 @@ def pdf_unescape(v):
 # ══════════════════════════════════════════════════════════
 #  OCR bằng Tesseract
 # ══════════════════════════════════════════════════════════
+def _mix_dir(tess_data, log):
+    """uploads/tmp/tessmix = vie (best, kèm app) + eng + configs (bản đã cài)."""
+    import shutil
+    bd = _best_dir()
+    if not bd or not tess_data or not TMP:
+        return ""
+    dst = os.path.join(TMP, "tessmix")
+    try:
+        os.makedirs(os.path.join(dst, "configs"), exist_ok=True)
+        src_v = os.path.join(bd, "vie.traineddata")
+        dv = os.path.join(dst, "vie.traineddata")
+        if not os.path.isfile(dv) or os.path.getsize(dv) != os.path.getsize(src_v):
+            shutil.copyfile(src_v, dv)
+        for f in ("eng.traineddata", "osd.traineddata"):
+            sf, df = os.path.join(tess_data, f), os.path.join(dst, f)
+            if os.path.isfile(os.path.join(bd, f)):
+                sf = os.path.join(bd, f)          # eng best kèm app (đọc số chính xác hơn)
+            if os.path.isfile(sf) and (not os.path.isfile(df) or
+                                       os.path.getsize(df) != os.path.getsize(sf)):
+                shutil.copyfile(sf, df)
+        cf = os.path.join(dst, "configs", "tsv")
+        if not os.path.isfile(cf):
+            with open(cf, "w") as fh:
+                fh.write("tessedit_create_tsv 1\n")
+        if not os.path.isfile(os.path.join(dst, "eng.traineddata")):
+            return ""
+        log.append("vie=best (kèm app)")
+        return os.path.abspath(dst)
+    except Exception as e:
+        log.append("tessmix LỖI %s" % str(e)[:80])
+        return ""
+
+
 def _run_ocr(tess, tmp_in, ext, uid, raw, log):
     tess_dir = os.path.dirname(tess)
     tess_data = ""
@@ -394,10 +428,21 @@ def _run_ocr(tess, tmp_in, ext, uid, raw, log):
     langs = [l.strip() for l in out.splitlines()]
     log.append("list-langs(ret=%d)=%s" % (rc, ",".join(langs)))
 
+    if not tess_data:
+        m = re.search(r'languages in "([^"]+)"', out)
+        if m and os.path.isfile(os.path.join(m.group(1), "eng.traineddata")):
+            tess_data = os.path.abspath(m.group(1))
     has_vie = "vie" in langs or bool(tess_data)
     lang = "vie" if has_vie else "eng"
     td_arg = ["--tessdata-dir", tess_data] if tess_data else []
-    log.append("DÙNG lang=%s tdArg=%s" % (lang, tess_data or "không"))
+    # Mô hình tiếng Việt chính xác cao (tessdata_best) đóng gói kèm app → đọc đúng hơn,
+    # nhất là chữ in nghiêng. Ghép với eng + configs của bản Tesseract đã cài.
+    mix = _mix_dir(tess_data, log)
+    if mix:
+        td_arg = ["--tessdata-dir", mix]
+        lang = "vie"
+        has_vie = True
+    log.append("DÙNG lang=%s tdArg=%s" % (lang, td_arg[1] if td_arg else "không"))
 
     if ext == "pdf":
         gs = find_gs()
@@ -532,6 +577,135 @@ def _line_text(words):
         out += w[0]
         prev = w
     return out
+
+
+# ── Đọc lại các DÒNG THÔNG TIN (họ tên, loại ĐT, tính chất, đơn vị, ngày tháng...)
+#    bằng mô hình tiếng Việt chính xác cao (tessdata_best, đóng gói kèm app),
+#    cả bản thẳng lẫn bản nắn nghiêng → lấy bản tự tin nhất. Chữ in nghiêng đọc đúng hơn.
+FIELD_RE = re.compile(
+    r"[Hh][ọo]\s*(?:và\s*)?[Tt][êe]n|t[êe]n\s*g[oọ]i|n[ăa]m\s*s[iíỉ]nh|s[iíỉ]nh\s*ng[àa]y"
+    r"|[Ll]o[ạa]i\s*đ|[Tt][íi]nh\s*ch[ấa]t|[ĐđD][ơo]n\s*v[ịi]|[Qq]u[êe]\s*qu[áa]n"
+    r"|ng[àa]y\s*\d|\d\s*th[áa]ng|th[áa]ng\s*\d|n[ăa]m\s*\d{4}|\d{4}\s*$"
+    r"|[Ll][ãa]nh\s*đ[ạa]o|[Cc][áa]n\s*b[ộo]|[Cc]h[ứu]c\s*v[ụu]|[Ss][ốo]\s*:|[Đđ]i[ệe]n\s*tho")
+_BEST_DIR = None
+
+
+def _best_dir():
+    """Thư mục tessdata_best đóng gói kèm app (vie.traineddata ~12MB)."""
+    global _BEST_DIR
+    if _BEST_DIR is not None:
+        return _BEST_DIR
+    cands = []
+    if getattr(sys, "_MEIPASS", None):
+        cands.append(os.path.join(sys._MEIPASS, "tessbest"))
+    here = os.path.dirname(os.path.abspath(__file__))
+    cands += [os.path.join(here, "tessbest"), os.path.join(here, "..", "tessbest"),
+              os.path.join(os.path.dirname(sys.executable), "tessbest")]
+    _BEST_DIR = ""
+    for c in cands:
+        if os.path.isfile(os.path.join(c, "vie.traineddata")):
+            _BEST_DIR = os.path.abspath(c)
+            break
+    return _BEST_DIR
+
+
+def _sheet_ocr(im, lines, idxs, K, tess, base, lang, td_arg, env):
+    """Cắt các dòng idxs, (nắn nghiêng K), ghép 1 ảnh, đọc 1 lượt → {i: words (toạ độ gốc)}."""
+    from PIL import Image, ImageOps
+    gap = 50
+    parts = []
+    for i in idxs:
+        ws = lines[i]
+        l = max(0, min(w[1] for w in ws) - 14)
+        t = max(0, min(w[2] for w in ws) - 12)
+        r_ = min(im.size[0], max(w[1] + w[3] for w in ws) + 14)
+        b_ = min(im.size[1], max(w[2] + w[4] for w in ws) + 12)
+        crop = im.crop((l, t, r_, b_))
+        ch = crop.size[1]
+        ext = int(K * ch) + 6
+        c2 = ImageOps.expand(crop, border=(ext, 0, ext, 0), fill=255)
+        if K:
+            c2 = c2.transform(c2.size, Image.AFFINE, (1, K, -K * ch / 2.0, 0, 1, 0),
+                              resample=Image.BICUBIC, fillcolor=255)
+        parts.append((c2, i, l, t, ext, ch))
+    if not parts:
+        return {}
+    Wd = max(p_[0].size[0] for p_ in parts) + 2 * gap
+    Hd = sum(p_[0].size[1] for p_ in parts) + gap * (len(parts) + 1)
+    sheet = Image.new("L", (Wd, Hd), 255)
+    y = gap
+    pos = []
+    for c2, i, l, t, ext, ch in parts:
+        sheet.paste(c2, (gap, y))
+        pos.append((y, y + c2.size[1], i, l, t, ext, ch))
+        y += c2.size[1] + gap
+    sh = "%s_f%d.png" % (base, int(K * 100))
+    sheet.save(sh)
+    _run([tess, sh, sh[:-4], "-l", lang] + td_arg + ["--psm", "6", "--oem", "1", "tsv"],
+         env=env)
+    got_rows = _read_tsv(sh[:-4] + ".tsv")
+    _rm(sh[:-4] + ".tsv")
+    _rm(sh)
+    got = {}
+    for ws in got_rows:
+        yc = sum(w[2] + w[4] / 2.0 for w in ws) / len(ws)
+        for (y0, y1, i, l, t, ext, ch) in pos:
+            if y0 <= yc <= y1:
+                for w in ws:
+                    yl = (w[2] + w[4] / 2.0) - y0
+                    w[1] = int((w[1] - gap) + K * yl - K * ch / 2.0 - ext + l)
+                    w[2] = int(w[2] - y0 + t)
+                got.setdefault(i, []).extend(ws)
+                break
+    for i in got:
+        got[i].sort(key=lambda w: w[1])
+    return got
+
+
+def _reread_fields(tess, png, base, lines, env, log, tag, td_arg=None):
+    bd = _best_dir()
+    if not bd:
+        return 0
+    idxs = []
+    for i, ws in enumerate(lines):
+        t = " ".join(w[0] for w in ws)
+        prev = " ".join(w[0] for w in lines[i - 1]) if i else ""
+        if FIELD_RE.search(t) or (prev.rstrip().endswith(":") and FIELD_RE.search(prev)):
+            idxs.append(i)
+    idxs = idxs[:40]
+    if not idxs:
+        return 0
+    try:
+        from PIL import Image
+        im = Image.open(png).convert("L")
+    except Exception:
+        return 0
+    from concurrent.futures import ThreadPoolExecutor
+    td2 = td_arg or ["--tessdata-dir", bd]
+    with ThreadPoolExecutor(2) as ex:
+        f1 = ex.submit(_sheet_ocr, im, lines, idxs, ITALIC_K, tess, base + "_b1", "vie", td2, env)
+        f2 = ex.submit(_sheet_ocr, im, lines, idxs, 0.1, tess, base + "_b2", "vie", td2, env)
+        cands = [f1.result(), f2.result()]
+    used = 0
+    for i in idxs:
+        ws = lines[i]
+        n0 = len(" ".join(w[0] for w in ws))
+        best, bc = None, _line_conf(ws)
+        for c in cands:
+            w2 = c.get(i)
+            if not w2:
+                continue
+            n2 = len(" ".join(w[0] for w in w2))
+            if n2 < 0.75 * n0 or n2 > 1.4 * n0 + 6:
+                continue
+            cf = _line_conf(w2)
+            if cf > bc + 2:
+                best, bc = w2, cf
+        if best:
+            lines[i] = best
+            used += 1
+    log.append("%s best_fields=%d/%d" % (tag, used, len(idxs)))
+    return used
 
 
 def _ocr_page(tess, png, base, lang, td_arg, log, tag, env):
@@ -914,7 +1088,23 @@ def match_doituong(t):
         for v in vs:
             if v in l:
                 return k
-    return ""
+    return _fuzzy(t, ["Chuyên án", "Hiềm nghi", "Sưu tra", "Truy nã", "Truy tìm",
+                      "Truy xét", "Khiếu kiện", "Vụ án"], 0.72)
+
+
+def _fuzzy(t, choices, cut):
+    """Khớp gần đúng (bỏ dấu, bỏ khoảng trắng): "hem nghĩ", "hiezm nghi" → "Hiềm nghi"."""
+    import difflib
+    a = re.sub(r"[^a-z]", "", _strip_vn(t or "").lower())
+    if len(a) < 4:
+        return ""
+    best, bs = "", 0.0
+    for c in choices:
+        b = re.sub(r"[^a-z]", "", _strip_vn(c).lower())
+        sc = difflib.SequenceMatcher(None, a, b).ratio()
+        if sc > bs:
+            best, bs = c, sc
+    return best if bs >= cut else ""
 
 
 def match_tinhchat(t):
@@ -926,7 +1116,8 @@ def match_tinhchat(t):
         for v in vs:
             if v in l:
                 return k
-    return ""
+    return _fuzzy(t, ["Hình sự", "Ma túy", "Kinh tế", "An ninh", "Phản động",
+                      "Gián điệp", "Môi trường"], 0.8)
 
 
 # "Họ và tên lãnh đạo ...:", "Lãnh đạo phòng yêu cầu:", "Lãnh đạo đơn vị yêu cầu:"
@@ -1088,6 +1279,68 @@ def find_donvi(lines, kyhieu=""):
             t = re.split(r"\s{3,}|C[ỘO]NG\s+H[ÒO]A", m.group(1))[0].strip(" .,-")
             t = _title(t).replace("Công An", "Công an")
             return re.sub(r"\s(Phường|Xã|Thị Trấn|Đặc Khu)\s", lambda m: " " + m.group(1).lower() + " ", t)
+    return ""
+
+
+def _strip_vn(t):
+    import unicodedata
+    t = unicodedata.normalize("NFD", t or "")
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    return t.replace("đ", "d").replace("Đ", "D")
+
+
+_DATE_DIG = str.maketrans({"O": "0", "o": "0", "D": "0", "Q": "0", "I": "1", "l": "1",
+                           "|": "1", "!": "1", "S": "5", "B": "8", "Z": "2"})
+
+
+def _ok_date(d, m, y):
+    try:
+        d, m, y = int(d), int(m), int(y)
+    except Exception:
+        return ""
+    if 1 <= d <= 31 and 1 <= m <= 12 and 2000 <= y <= 2099:
+        return "%d/%d/%d" % (d, m, y)
+    return ""
+
+
+def find_vb_date(lines):
+    """Ngày ban hành dưới dòng "Độc lập - Tự do - Hạnh phúc":
+    "Đồng Nai, ngày 23tháng 12 năm2026" → 23/12/2026 (số có thể dính liền chữ)."""
+    n = len(lines)
+    start = 0
+    for i in range(min(n, 20)):
+        if re.search(r"[Đđ][ộo]c\s*l[ậa]p|[Hh][ạa]nh\s*ph[úu]c", lines[i]):
+            start = i
+            break
+    order = list(range(start, min(n, start + 6))) + list(range(0, min(n, 20)))
+    seen = set()
+    for i in order:
+        if i in seen:
+            continue
+        seen.add(i)
+        t = _strip_vn(lines[i]).lower()
+        # sửa chữ↔số trong cụm số
+        t = re.sub(r"(?<=\d)[oOlIi|!](?=\d)|(?<=\d)[oOlIi|!]\b|\b[oOlI|](?=\d)",
+                   lambda m: m.group(0).translate(_DATE_DIG), t)
+        # 1) ngày .. tháng .. năm .. (không cần khoảng trắng)
+        m = re.search(r"ng[a-z]{0,3}y?\s*(\d{1,2})\s*[,.]?\s*th[a-z]{0,4}\s*(\d{1,2})\s*[,.]?\s*"
+                      r"n[a-z]{0,2}m?\s*(\d{4})", t)
+        if m and _ok_date(*m.groups()):
+            return _ok_date(*m.groups())
+        m = re.search(r"(\d{1,2})\s*th[a-z]{0,4}\s*(\d{1,2})\s*n[a-z]{0,2}m?\s*(\d{4})", t)
+        if m and _ok_date(*m.groups()):
+            return _ok_date(*m.groups())
+        # 2) ngày 23/12/2026
+        m = re.search(r"ng[a-z]{0,3}y?\s*(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{4})", t)
+        if m and _ok_date(*m.groups()):
+            return _ok_date(*m.groups())
+        # 3) dòng có "ngày" + "tháng"/"năm" → lọc lấy số theo thứ tự
+        if re.search(r"ng[a-z]{0,2}y", t) and re.search(r"th[a-z]{0,3}ng|n[a-z]?m", t):
+            nums = re.findall(r"\d+", t)
+            for k in range(len(nums) - 2):
+                d = _ok_date(nums[k], nums[k + 1], nums[k + 2])
+                if d:
+                    return d
     return ""
 
 
@@ -1308,26 +1561,7 @@ def parse(raw, tab="gs"):
                 so_vb = re.sub(r"\s+", "", m.group(1).strip())
                 break
 
-    for idx in range(min(n_l, 16)):
-        ld = lines[idx]
-        m = re.search(r"ng[àad]?[yY]\s+(\d{1,2})\s+th[áad]?ng\s+(\d{1,2})"
-                      r"\s+n[ăad]?m\s+(20\d{2})", ld, re.I)
-        if m:
-            ngay = "%d/%d/%s" % (int(m.group(1)), int(m.group(2)), m.group(3)); break
-        m = re.search(r"ng[àad]?[yY]\s+(\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(20\d{2})",
-                      ld, re.I)
-        if m:
-            ngay = "%d/%d/%s" % (int(m.group(1)), int(m.group(2)), m.group(3)); break
-        m = re.search(r",\s*ng[àad]?[yY]?\s*(\d{1,2})\s+th[áad]?ng?\s*(\d{1,2})"
-                      r"\s+n[ăad]?m?\s*(20\d{2})", ld, re.I)
-        if m:
-            ngay = "%d/%d/%s" % (int(m.group(1)), int(m.group(2)), m.group(3)); break
-    if not ngay:
-        hdr = " ".join(lines[:14])
-        m = re.search(r"(\d{1,2})\s+th[áad]?ng?\s*(\d{1,2})\s+n[ăad]?m?\s*(20\d{2})",
-                      hdr, re.I)
-        if m:
-            ngay = "%d/%d/%s" % (int(m.group(1)), int(m.group(2)), m.group(3))
+    ngay = find_vb_date(lines)
 
     if so_vb and ngay:
         r["kyhieu"] = so_vb + ", ngày " + ngay
