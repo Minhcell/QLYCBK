@@ -1502,6 +1502,10 @@ def parse(raw, tab="gs"):
         g = general_span(lines, bk_block)
         r["ngaynhan"], r["ngayxong"] = (g if g else ("", ""))
     if tab == "xm":
+        # Loại yêu cầu: BK4.2 = Định vị, BK4.3 = CCDL. Có ngày → chỉ tính BK có ngày;
+        # phiếu không BK nào ghi ngày → tính BK được nêu tên.
+        keys = set(bk) if bk else {m.group(1) for l in lines for m in re.finditer(BK_RE, l)}
+        r["loaiyc"] = ", ".join(t for k, t in (("2", "Định vị"), ("3", "CCDL")) if k in keys)
         spans = [bk[k] for k in ("2", "3") if bk.get(k)]
         if spans:
             def _ts(x):

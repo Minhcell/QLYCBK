@@ -304,7 +304,11 @@ def map_header_xm(h):
         return "ngayxong"
     if re.search(r"don vi|donvi", t):                           return "donvi"
     if re.search(r"luc luong|lucluong|^ll$", t):                return "lucluong"
-    if re.search(r"can bo|canbo|phoi hop|phoihop|thuc hien|trinh sat", t):
+    if re.search(r"loai yeu cau|loai yc", t):
+        return "loaiyc"
+    if re.search(r"phoi hop|phoihop|trinh sat|lanh dao", t):
+        return "phoihop"
+    if re.search(r"can bo|canbo|thuc hien", t):
         return "canbo"
     if re.search(r"ket qua|ketqua|ghi chu|ghichu", t):          return "ghichu"
     return None
@@ -326,37 +330,57 @@ _DT_CS = r"\b(hn|st|tx|tt|tn)\b|hiem nghi|suu tra|truy xet|truy tim|truy na"
 _DT_AN = r"\b(qlnv|ktnv|lqanqg)\b"
 
 
-def detect_lucluong(donvi, san_lucluong="", tinhchat="", doituong=""):
-    ll = strip_vn(san_lucluong)
-    if ll:
-        if "an ninh" in ll:
-            return "An ninh"
-        if "canh sat" in ll:
-            return "Cảnh sát"
+def lucluong_phong(donvi):
+    """Đơn vị cấp phòng (PA.. / PC.. / Phòng An ninh, Cảnh sát) → lực lượng."""
+    dv = strip_vn(donvi)
+    m = re.search(r"(?<![a-z0-9])p\s*\.?\s*([ac])\s*\.?\s*\d", dv)
+    if m:
+        return "An ninh" if m.group(1) == "a" else "Cảnh sát"
+    if re.search(r"phong.*an ninh", dv):
+        return "An ninh"
+    if re.search(r"phong.*canh sat", dv):
+        return "Cảnh sát"
+    return ""
 
+
+def detect_lucluong(donvi, san_lucluong="", tinhchat="", doituong=""):
+    """Thứ tự: đơn vị cấp phòng → lực lượng đã chọn → tính chất
+    → loại đối tượng → Công an phường/xã."""
+    ll = lucluong_phong(donvi)
+    if ll:
+        return ll
+    san = strip_vn(san_lucluong)
+    if "an ninh" in san:
+        return "An ninh"
+    if "canh sat" in san:
+        return "Cảnh sát"
     tc = strip_vn(tinhchat)
     if tc:
         if re.search(_TC_AN, tc):
             return "An ninh"
         if re.search(_TC_CS, tc):
             return "Cảnh sát"
-
     dt = strip_vn(doituong)
     if dt:                                   # "CA" (chuyên án) dùng chung → bỏ qua
         if re.search(_DT_AN, dt):
             return "An ninh"
         if re.search(_DT_CS, dt):
             return "Cảnh sát"
-
     dv = strip_vn(donvi)
-    if dv:
-        if re.search(r"\bpa\s*0?([1-9])\b", dv) or re.search(r"\bpa\s*0\d", dv):
-            return "An ninh"
-        if re.search(r"\bpc\s*0?(1[01]|[1-9])\b", dv) or re.search(r"\bpc\s*\d", dv):
-            return "Cảnh sát"
-        if re.search(r"^ca[a-z]*[\s\.]|^ca\b|cong an", dv):
-            return "Cảnh sát"
+    if dv and re.search(r"^ca[a-z]*[\s\.]|^ca\b|cong an", dv):
+        return "Cảnh sát"
     return ""
+
+
+def norm_loaiyc(v):
+    """BK4.2 / định vị → "Định vị"; BK4.3 / CCDL → "CCDL"; khác → rỗng."""
+    t = strip_vn(v)
+    out = []
+    if re.search(r"dinh vi|4\s*[.,]\s*2", t):
+        out.append("Định vị")
+    if re.search(r"ccdl|cung cap du lieu|4\s*[.,]\s*3", t):
+        out.append("CCDL")
+    return ", ".join(out)
 
 
 # ════════════════════════════════════════════════════════════
@@ -406,6 +430,7 @@ def norm_kyhieu(v):
 # MẪU EXCEL MỚI (Đồng Tháp) — CHỈ NHẬN ĐÚNG 11 CỘT, CỘT DƯ BỎ QUA
 # ════════════════════════════════════════════════════════════
 _MOI_RULES = [
+    ("loaiyc",   r"^loai (yeu cau|yc)$"),
     ("thoigian", r"^thoi gian (thuc hien|yeu cau|hieu luc)|^thoi han"),
     ("ngayyc",   r"^ngay (yeu cau|yc)$"),
     ("kyhieu",   r"^(so (yeu cau|yc)|ky hieu( yc)?)$"),

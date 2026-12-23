@@ -790,7 +790,7 @@ table tbody tr:hover td{background:#f5f8ff;}
               <div class="frow"><label>Ngày BĐ - KT</label><input type="text" id="xm-ngayxong" placeholder="VD: 01/01 - 31/01/2025"></div>
               <div class="frow f2"><label>Đơn Vị Y/C</label><select id="xm-donvi"><option value="">-- Chọn --</option></select></div>
               <div class="frow f2"><label>LĐ/CB Phối Hợp</label><input type="text" id="xm-phoihop" placeholder="Lãnh đạo / cán bộ phối hợp..."></div>
-              <div class="frow f2"><label>CB Thực Hiện <small style="color:#8a9ab8">(có thể để trống)</small></label><input type="text" id="xm-canbo" placeholder="Tên cán bộ thực hiện (không bắt buộc)"></div>
+              <div class="frow f2"><label>Loại Yêu Cầu</label><select id="xm-loaiyc"><option value="">-- Chọn --</option><option>Định vị</option><option>CCDL</option><option>Định vị, CCDL</option></select></div>
               <div class="frow f2"><label>Ghi Chú</label><input type="text" id="xm-ghichu" placeholder="Ghi chú thêm..."></div>
             </div>
           </div><!-- /ocr-row -->
@@ -823,7 +823,7 @@ table tbody tr:hover td{background:#f5f8ff;}
             <div class="frow"><label>Tính chất</label><select id="xm-s-tinhchat"><option value="">-- Tất cả --</option></select></div>
             <div class="frow"><label>Lực Lượng</label><select id="xm-s-lucluong"><option value="">-- Tất cả --</option><option>An ninh</option><option>Cảnh sát</option></select></div>
             <div class="frow f2"><label>Từ khóa</label><input type="text" id="xm-s-kw" placeholder="Tên, SĐT, nội dung..."></div>
-            <div class="frow f2"><label>CB Phối Hợp</label><select id="xm-s-canbo"><option value="">-- Tất cả --</option></select></div>
+            <div class="frow f2"><label>Loại Yêu Cầu</label><select id="xm-s-loaiyc"><option value="">-- Tất cả --</option><option>Định vị</option><option>CCDL</option></select></div>
           </div>
           <div class="fbtns" style="margin-top:10px;">
             <button class="btn btn-grn" onclick="xmSearch()">📊 Thống Kê / Tìm</button>
@@ -867,7 +867,7 @@ table tbody tr:hover td{background:#f5f8ff;}
           <th>#</th><th>File scan</th><th>Ký Hiệu</th><th>Họ Tên</th><th>Năm Sinh</th>
           <th id="bt-th-sdt">SĐT</th><th>T.Chất</th><th>Lực Lượng</th><th>Đối Tượng</th>
           <th>Nội Dung VV</th><th id="bt-th-bd">Ngày BĐ</th><th id="bt-th-kt">Ngày KT</th>
-          <th>Đơn Vị Y/C</th><th>LĐ/CB Phối Hợp</th><th>Trạng thái</th><th></th>
+          <th>Đơn Vị Y/C</th><th>LĐ/CB Phối Hợp</th><th id="bt-th-loaiyc">Loại Yêu Cầu</th><th>Trạng thái</th><th></th>
         </tr></thead>
         <tbody id="bt-body"></tbody>
       </table></div>
@@ -911,7 +911,8 @@ table tbody tr:hover td{background:#f5f8ff;}
           <div class="frow"><label>Ngày KT / BĐ-KT</label><input type="text" id="e-ngayxong"></div>
           <div class="frow f2"><label>Đơn Vị</label><select id="e-donvi"><option value="">--</option></select></div>
           <div class="frow f2"><label>Phối Hợp</label><input type="text" id="e-phoihop"></div>
-          <div class="frow f2"><label>CB Thực Hiện <small style="color:#8a9ab8">(có thể để trống)</small></label><input type="text" id="e-canbo" placeholder="Tên cán bộ (không bắt buộc)"></div>
+          <div class="frow f2" id="e-row-canbo"><label>CB Thực Hiện <small style="color:#8a9ab8">(có thể để trống)</small></label><input type="text" id="e-canbo" placeholder="Tên cán bộ (không bắt buộc)"></div>
+          <div class="frow f2" id="e-row-loaiyc"><label>Loại Yêu Cầu</label><select id="e-loaiyc"><option value="">--</option><option>Định vị</option><option>CCDL</option><option>Định vị, CCDL</option></select></div>
           <div class="frow f2"><label>Ghi Chú</label><input type="text" id="e-ghichu"></div>
         </div>
         <div class="mfoot">
@@ -1605,7 +1606,7 @@ function gsSearchClear() {
 // XÁC MINH — NHẬP
 // ─────────────────────────────────────────────────
 function xmReset() {
-  ['kyhieu','hoten','soca','noidung','sdt','ngaynhan','ngayxong','phoihop','canbo','ghichu','ngayyc','namsinh'].forEach(f=>setVal('xm-'+f,''));
+  ['kyhieu','hoten','soca','noidung','sdt','ngaynhan','ngayxong','phoihop','canbo','ghichu','ngayyc','namsinh','loaiyc'].forEach(f=>setVal('xm-'+f,''));
   ['loaidt','tinhchat','doituong','donvi','lucluong'].forEach(f=>setVal('xm-'+f,''));
   $('xm-scan').value=''; $('xm-scan-cur').textContent='';
   $('xm-eid').value='';  $('xm-fmsg').className='fmsg'; $('xm-fmsg').textContent='';
@@ -1620,7 +1621,7 @@ async function xmSave() {
     ngaynhan:val('xm-ngaynhan'), ngayxong:val('xm-ngayxong'),
     lucluong:val('xm-lucluong'),
     donvi:val('xm-donvi'), phoihop:val('xm-phoihop'),
-    canbo:val('xm-canbo'), ghichu:val('xm-ghichu'),
+    loaiyc:val('xm-loaiyc'), ghichu:val('xm-ghichu'),
     ngayyc:val('xm-ngayyc'), namsinh:val('xm-namsinh')};
   const files = {scan: $('xm-scan').files[0]};
   const d = await POST(action, data, files);
@@ -1662,7 +1663,7 @@ function renderXmList(rows) {
     <th>#</th><th>Ký Hiệu</th><th>Họ Tên</th><th>SĐT Xác Minh</th>
     <th>T.Chất</th><th>Lực Lượng</th><th>Đối Tượng</th><th>Mã CA</th>
     <th>Nội Dung</th><th>Ngày Đến</th><th>Ngày BĐ-KT</th>
-    <th>Đơn Vị Y/C</th><th>LĐ/CB Phối Hợp</th><th>CB Thực Hiện</th>
+    <th>Đơn Vị Y/C</th><th>LĐ/CB Phối Hợp</th><th>Loại Yêu Cầu</th>
     <th>Kết Quả VB</th><th>Sửa/Xóa</th>
   </tr></thead><tbody>`;
   pageRows.forEach((r,i0) => {
@@ -1693,7 +1694,7 @@ function renderXmList(rows) {
       <td style="font-size:11px">${esc(r.ngayxong)||'—'}</td>
       <td>${esc(r.donvi)||'—'}</td>
       <td style="font-size:11px">${esc(r.doiphoihop||r.phoihop)||'—'}</td>
-      <td style="font-size:11px">${esc(r.canbo)||'—'}</td>
+      <td style="font-size:11px">${esc(r.loaiyc)||'—'}</td>
       <td>${kqBtn}</td>
       <td style="white-space:nowrap">
         <div style="display:flex;gap:3px;flex-wrap:wrap">${editDel}</div>
@@ -1717,7 +1718,7 @@ async function xmSearch() {
     donvi:val('xm-s-donvi'), loaidt:val('xm-s-loaidt'),
     doituong:val('xm-s-doituong'), tinhchat:val('xm-s-tinhchat'),
     lucluong:val('xm-s-lucluong'),
-    canbo:val('xm-s-canbo'), kw:val('xm-s-kw')};
+    loaiyc:val('xm-s-loaiyc'), kw:val('xm-s-kw')};
   const d = await GET(p);
   if (!d.ok) { $('xm-tk-out').innerHTML = `<div class="ld" style="color:red">${d.msg}</div>`; return; }
   xmTkData = d; xmTkPage = 1;
@@ -1725,7 +1726,7 @@ async function xmSearch() {
 }
 function xmSearchClear() {
   ['xm-s-tu','xm-s-den','xm-s-kw'].forEach(f=>setVal(f,''));
-  ['xm-s-donvi','xm-s-loaidt','xm-s-doituong','xm-s-tinhchat','xm-s-canbo','xm-s-lucluong'].forEach(f=>setVal(f,''));
+  ['xm-s-donvi','xm-s-loaidt','xm-s-doituong','xm-s-tinhchat','xm-s-loaiyc','xm-s-lucluong'].forEach(f=>setVal(f,''));
   $('xm-tk-out').innerHTML = '';
 }
 
@@ -2049,7 +2050,7 @@ function renderTK(d, tab) {
     <th>Nội Dung VV</th>
     <th>Ngày BĐ</th>
     ${isGs?'<th>Ngày KT</th>':'<th>Ngày BĐ-KT</th>'}
-    <th>Đơn Vị Y/C</th><th>LĐ/CB Phối Hợp</th><th>CB Thực Hiện</th>
+    <th>Đơn Vị Y/C</th><th>LĐ/CB Phối Hợp</th><th>${isGs?'CB Thực Hiện':'Loại Yêu Cầu'}</th>
     <th>Kết Quả VB</th><th>Sửa/Xóa</th>
   </tr></thead><tbody>`;
 
@@ -2083,7 +2084,7 @@ function renderTK(d, tab) {
       <td style="white-space:nowrap">${isGs?hanHtml(r.ngayxong):esc(r.ngayxong)||'—'}</td>
       <td>${esc(r.donvi)||'—'}</td>
       <td style="font-size:11px">${esc(r.doiphoihop||r.phoihop)||'—'}</td>
-      <td style="font-size:11px">${esc(r.canbo)||'—'}</td>
+      <td style="font-size:11px">${esc(isGs?r.canbo:r.loaiyc)||'—'}</td>
       <td>${kqBtn}</td>
       <td style="white-space:nowrap">
         <div style="display:flex;gap:3px;flex-wrap:wrap">${editDel}</div>
@@ -2121,6 +2122,9 @@ async function openEdit(tab, id, goKQ) {
   setVal('e-lucluong', r.lucluong||'');
   setVal('e-phoihop', r.doiphoihop||r.phoihop||'');
   setVal('e-canbo', r.canbo); setVal('e-ghichu', r.ghichu);
+  setVal('e-loaiyc', r.loaiyc || '');
+  $('e-row-canbo').style.display = isGs ? '' : 'none';
+  $('e-row-loaiyc').style.display = isGs ? 'none' : '';
   $('e-scan').value = '';
   $('e-scan-cur').textContent = r.scan_file ? '📎 Hiện tại: ' + r.scan_file : '';
 
@@ -2161,7 +2165,8 @@ async function editSave() {
     sdt:val('e-sdt'), ngaynhan:val('e-ngaynhan'), ngayxong:val('e-ngayxong'),
     lucluong:val('e-lucluong'),
     donvi:val('e-donvi'), phoihop:val('e-phoihop'),
-    canbo:val('e-canbo'), ghichu:val('e-ghichu'),
+    ghichu:val('e-ghichu'),
+    ...(isGs ? {canbo:val('e-canbo')} : {loaiyc:val('e-loaiyc')}),
     namsinh:val('e-namsinh')};
   const files = {scan: $('e-scan').files[0]};
   const d = await POST(tab+'_edit', data, files);
@@ -2430,6 +2435,7 @@ const OCR_LABELS = {
   namsinh:  'Năm Sinh',
   donvi:    'Đơn Vị Y/C',
   lucluong: 'Lực Lượng',
+  loaiyc:   'Loại Yêu Cầu',
   doituong: 'Loại Đối Tượng',
   tinhchat: 'Tính Chất',
   noidung:  'Nội Dung VV',
@@ -2451,7 +2457,7 @@ function ocrDrop(e, tab)     {
 // NHIỀU FILE SCAN CÙNG LÚC → XEM TRƯỚC, SỬA, LƯU TẤT CẢ
 // ═══════════════════════════════════════════════════════
 const BT_FIELDS = ['kyhieu','hoten','namsinh','sdt','tinhchat','lucluong','doituong',
-                   'noidung','ngaynhan','ngayxong','donvi','phoihop'];
+                   'noidung','ngaynhan','ngayxong','donvi','phoihop','loaiyc'];
 let bt = {tab:'gs', rows:[], busy:false, saving:false};
 
 // Chọn đơn vị trong danh mục: khớp đúng → khớp mã (PC02) → khớp tên bỏ dấu; không có thì thêm mới
@@ -2529,6 +2535,9 @@ function btRowHtml(r, i) {
     <td>${inp('ngayxong', t === 'xm' ? 'dd/mm - dd/mm/yyyy' : 'dd/mm/yyyy', t === 'xm' ? 130 : 85)}</td>
     <td>${sel('donvi')}</td>
     <td>${inp('phoihop', 'LĐ/CB phối hợp', 150)}</td>
+    ${t === 'xm' ? `<td><select data-k="loaiyc" data-i="${i}" onchange="btEdit(this)" style="min-width:110px">
+      ${['', 'Định vị', 'CCDL', 'Định vị, CCDL'].map(v =>
+        `<option value="${v}"${(r.d.loaiyc || '') === v ? ' selected' : ''}>${v || '--'}</option>`).join('')}</select></td>` : ''}
     <td class="bt-st">${stTxt}</td>
     <td>${r.state === 'saved' ? '' : `<button class="btn btn-ghost btn-sm" title="Bỏ file này" onclick="btRemove(${i})" style="pointer-events:auto">✕</button>`}</td>
   </tr>`;
@@ -2559,7 +2568,13 @@ function btStatus() {
 }
 function btEdit(el) {
   const r = bt.rows[+el.dataset.i];
-  if (r) r.d[el.dataset.k] = el.value;
+  if (!r) return;
+  r.d[el.dataset.k] = el.value;
+  if (['donvi', 'tinhchat', 'doituong'].includes(el.dataset.k)) {
+    const ll = detectLuc(r.d.tinhchat, r.d.doituong, r.d.donvi);
+    const o = el.closest('tr').querySelector('[data-k="lucluong"]');
+    if (ll && o) { r.d.lucluong = ll; o.value = ll; }
+  }
 }
 function btRemove(i) {
   if (bt.rows[i] && bt.rows[i].url) URL.revokeObjectURL(bt.rows[i].url);
@@ -2606,6 +2621,7 @@ async function btStart(tab, files) {
   $('bt-th-sdt').textContent = tab === 'xm' ? 'SĐT Xác Minh' : 'SĐT Giám Sát';
   $('bt-th-bd').textContent = tab === 'xm' ? 'Ngày Đến' : 'Ngày BĐ';
   $('bt-th-kt').textContent = tab === 'xm' ? 'Ngày BĐ - KT' : 'Ngày KT';
+  $('bt-th-loaiyc').style.display = tab === 'xm' ? '' : 'none';
   $('ov-batch').classList.add('show');
   btRender();
   // đọc song song 2 file một lúc cho nhanh
@@ -2777,6 +2793,7 @@ function ocrFill(tab) {
   if (d.ngayxong) setVal(`${tab}-ngayxong`,  d.ngayxong);
   if (d.phoihop)  setVal(`${tab}-phoihop`,   d.phoihop);
   if (d.lucluong) setVal(`${tab}-lucluong`,  d.lucluong);
+  if (tab === 'xm' && d.loaiyc) setVal('xm-loaiyc', d.loaiyc);
 
   // Dropdown: đơn vị yêu cầu (mã phòng PC02/PA05... hoặc tên phường/xã)
   if (d.donvi) dvSelect($(`${tab}-donvi`), d.donvi);
@@ -3113,21 +3130,26 @@ function _bo_dau(t) {
   return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 }
-function detectLuc(tinhchat, doituong) {
-  const tc = _bo_dau(tinhchat), dt = _bo_dau(doituong);
+function detectLuc(tinhchat, doituong, donvi) {
+  const tc = _bo_dau(tinhchat), dt = _bo_dau(doituong), dv = _bo_dau(donvi);
+  const m = dv.match(/(^|[^a-z0-9])p\s*\.?\s*([ac])\s*\.?\s*\d/);
+  if (m) return m[2] === 'a' ? 'An ninh' : 'Cảnh sát';
+  if (/phong.*an ninh/.test(dv)) return 'An ninh';
+  if (/phong.*canh sat/.test(dv)) return 'Cảnh sát';
   if (/gian diep|phan dong|lqanqg|lien quan an ninh|an ninh|khung bo|bao loan|ton giao|dan toc|chinh tri/.test(tc)) return 'An ninh';
   if (/hinh su|kinh te|ma tuy|moi truong|tham nhung|chuc vu|trat tu|giao thong|cong nghe cao|buon lau|hang gia|co bac|xa hoi/.test(tc)) return 'Cảnh sát';
   if (/\b(qlnv|ktnv|lqanqg)\b/.test(dt)) return 'An ninh';
   if (/\b(hn|st|tx|tt|tn)\b|hiem nghi|suu tra|truy xet|truy tim|truy na/.test(dt)) return 'Cảnh sát';
+  if (/^ca[a-z]*[\s.]|^ca\b|cong an/.test(dv)) return 'Cảnh sát';
   return '';
 }
 function autoLuc(pfx) {
-  const ll = detectLuc(val(pfx + '-tinhchat'), val(pfx + '-doituong'));
+  const ll = detectLuc(val(pfx + '-tinhchat'), val(pfx + '-doituong'), val(pfx + '-donvi'));
   if (ll) setVal(pfx + '-lucluong', ll);
 }
 document.addEventListener('DOMContentLoaded', () => {
   ['gs', 'xm', 'e'].forEach(p => {
-    ['tinhchat', 'doituong'].forEach(f => {
+    ['tinhchat', 'doituong', 'donvi'].forEach(f => {
       const el = $(p + '-' + f);
       if (el) el.addEventListener('change', () => autoLuc(p));
     });

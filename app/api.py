@@ -380,8 +380,7 @@ def a_dm_del():
 def _common_filters(w, p, sdt_col):
     g = request.args.get
     for key, col in (("donvi", "donvi"), ("loaidt", "loaidt"),
-                     ("tinhchat", "tinhchat"), ("doituong", "doituong"),
-                     ("lucluong", "lucluong")):
+                     ("tinhchat", "tinhchat"), ("doituong", "doituong")):
         if g(key):
             w.append("%s=?" % col); p.append(S(g(key)))
     if g("canbo"):
@@ -392,6 +391,20 @@ def _common_filters(w, p, sdt_col):
                  "OR pylower(%s) LIKE ? OR pylower(noidung) LIKE ? "
                  "OR pylower(soca) LIKE ?)" % sdt_col)
         p.extend([kw] * 5)
+
+
+def _luc(r):
+    """Lực lượng hiệu lực của một yêu cầu (đơn vị cấp phòng quyết định)."""
+    return ir.detect_lucluong(r.get("donvi") or "", r.get("lucluong") or "",
+                              r.get("tinhchat") or "", r.get("doituong") or "")
+
+
+def _loc_luc(rows):
+    """Gán lực lượng theo đơn vị + tính chất + loại ĐT, rồi lọc An ninh/Cảnh sát."""
+    for r in rows:
+        r["lucluong"] = _luc(r)
+    want = S(request.args.get("lucluong"))
+    return [r for r in rows if r["lucluong"] == want] if want else rows
 
 
 def _tk(rows):
@@ -428,6 +441,7 @@ def a_gs_list():
         "(SELECT COALESCE(SUM(so_trang),0) FROM gs_ketqua WHERE giamsat_id=g.id) tong_trang "
         "FROM giamsat g WHERE " + " AND ".join(w) +
         " ORDER BY g.ngayxong DESC, g.id DESC", p)
+    rows = _loc_luc(rows)
     for r in rows:
         r["ngaynhan_f"] = ts_to_date(r["ngaynhan"])
         r["ngayxong_f"] = ts_to_date(r["ngayxong"])
@@ -441,6 +455,7 @@ def a_gs_get():
         return err("Không tìm thấy")
     row["ngaynhan_f"] = ts_to_date(row["ngaynhan"])
     row["ngayxong_f"] = ts_to_date(row["ngayxong"])
+    row["lucluong"] = _luc(row)
     row["ketqua"] = db.q("SELECT * FROM gs_ketqua WHERE giamsat_id=? ORDER BY id ASC",
                          (rid,))
     return ok(data=row)
@@ -458,10 +473,15 @@ def _gs_form():
         ngayyc=S(f("ngayyc")), namsinh=S(f("namsinh")))
 
 
+def _ap_luc(d):
+    d["lucluong"] = ir.lucluong_phong(d["donvi"]) or d["lucluong"] or _luc(d)
+    return d
+
+
 def a_gs_add():
     if not can_write():
         return err("Cần đăng nhập để thêm dữ liệu")
-    d = _gs_form()
+    d = _ap_luc(_gs_form())
     scan = upload_file("scan", "gs")
 
     warns = []
@@ -496,7 +516,7 @@ def a_gs_edit():
     if not can_edit():
         return err("Không có quyền sửa")
     rid = I(request.form.get("id"))
-    d = _gs_form()
+    d = _ap_luc(_gs_form())
     # Ô Ngày yêu cầu / Loại ĐT đã bỏ khỏi giao diện → giữ nguyên giá trị cũ khi sửa
     old = db.q1("SELECT ngayyc, loaidt FROM giamsat WHERE id=?", (rid,)) or {}
     for k in ("ngayyc", "loaidt"):
@@ -588,6 +608,9 @@ def a_xm_list():
     elif den:
         w.append("(ngaynhan > 0 AND ngaynhan <= ?)"); p.append(den)
     _common_filters(w, p, "sdtxacminh")
+    lyc = S(request.args.get("loaiyc"))
+    if lyc:
+        w.append("loaiyc LIKE ?"); p.append("%" + lyc + "%")
 
     rows = db.q(
         "SELECT x.*, "
@@ -595,6 +618,7 @@ def a_xm_list():
         "(SELECT COALESCE(SUM(so_trang),0) FROM xm_ketqua WHERE xacminh_id=x.id) tong_trang "
         "FROM xacminh x WHERE " + " AND ".join(w) +
         " ORDER BY x.ngaynhan DESC, x.id DESC", p)
+    rows = _loc_luc(rows)
     for r in rows:
         r["ngaynhan_f"] = ts_to_date(r["ngaynhan"])
     return ok(data=rows, tk=_tk(rows), total=len(rows))
@@ -606,6 +630,7 @@ def a_xm_get():
     if not row:
         return err("Không tìm thấy")
     row["ngaynhan_f"] = ts_to_date(row["ngaynhan"])
+    row["lucluong"] = _luc(row)
     row["ketqua"] = db.q("SELECT * FROM xm_ketqua WHERE xacminh_id=? ORDER BY id ASC",
                          (rid,))
     return ok(data=row)
@@ -626,7 +651,8 @@ def _xm_form():
 def a_xm_add():
     if not can_write():
         return err("Cần đăng nhập để thêm dữ liệu")
-    d = _xm_form()
+    d = _ap_luc(_xm_form())
+    d["loaiyc"] = S(request.form.get("loaiyc"))
     scan = upload_file("scan", "xm")
 
     warns = []
@@ -643,12 +669,12 @@ def a_xm_add():
         nid = db.ex(
             "INSERT INTO xacminh(kyhieu,hoten,loaidt,tinhchat,lucluong,doituong,"
             "soca,noidung,sdtxacminh,ngaynhan,ngayxong,donvi,canbo,ghichu,scan_file,"
-            "ngayyc,namsinh)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "ngayyc,namsinh,doiphoihop,loaiyc)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (d["kyhieu"], d["hoten"], d["loaidt"], d["tinhchat"], d["lucluong"],
              d["doituong"], d["soca"], d["noidung"], d["sdt"], d["ngaynhan"],
              d["ngayxong"], d["donvi"], d["canbo"], d["ghichu"], scan,
-             d["ngayyc"], d["namsinh"]))
+             d["ngayyc"], d["namsinh"], d["phoihop"], d["loaiyc"]))
     except Exception as e:
         return err("Lỗi lưu CSDL: %s" % e)
 
@@ -662,20 +688,25 @@ def a_xm_edit():
     if not can_edit():
         return err("Không có quyền sửa")
     rid = I(request.form.get("id"))
-    d = _xm_form()
+    d = _ap_luc(_xm_form())
+    d["loaiyc"] = S(request.form.get("loaiyc"))
     # Ô Ngày yêu cầu / Loại ĐT đã bỏ khỏi giao diện → giữ nguyên giá trị cũ khi sửa
-    old = db.q1("SELECT ngayyc, loaidt FROM xacminh WHERE id=?", (rid,)) or {}
-    for k in ("ngayyc", "loaidt"):
+    old = db.q1("SELECT ngayyc, loaidt, canbo, loaiyc, doiphoihop FROM xacminh "
+                "WHERE id=?", (rid,)) or {}
+    for k, col in (("phoihop", "doiphoihop"), ("loaiyc", "loaiyc")):
+        if k not in request.form:
+            d[k] = S(old[col]) if old and old[col] is not None else ""
+    for k in ("ngayyc", "loaidt", "canbo"):
         if k not in request.form:
             d[k] = S(old[k]) if old and old[k] is not None else ""
     scan = upload_file("scan", "xm")
     sql = ("UPDATE xacminh SET kyhieu=?,hoten=?,loaidt=?,tinhchat=?,lucluong=?,"
            "doituong=?,soca=?,noidung=?,sdtxacminh=?,ngaynhan=?,ngayxong=?,"
-           "donvi=?,canbo=?,ghichu=?,ngayyc=?,namsinh=?")
+           "donvi=?,canbo=?,ghichu=?,ngayyc=?,namsinh=?,doiphoihop=?,loaiyc=?")
     p = [d["kyhieu"], d["hoten"], d["loaidt"], d["tinhchat"], d["lucluong"],
          d["doituong"], d["soca"], d["noidung"], d["sdt"], d["ngaynhan"],
          d["ngayxong"], d["donvi"], d["canbo"], d["ghichu"],
-         d["ngayyc"], d["namsinh"]]
+         d["ngayyc"], d["namsinh"], d["phoihop"], d["loaiyc"]]
     if scan:
         sql += ",scan_file=?"; p.append(scan)
     sql += " WHERE id=?"; p.append(rid)
@@ -912,13 +943,14 @@ def a_xm_import():
 
         db.ex("INSERT INTO xacminh(kyhieu,hoten,loaidt,tinhchat,lucluong,doituong,"
               "soca,soqd,noidung,sdtxacminh,ngaynhan,ngayxong,donvi,canbo,ghichu,"
-              "ngayyc,namsinh)"
-              " VALUES(?,?,'',?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              "ngayyc,namsinh,doiphoihop,loaiyc)"
+              " VALUES(?,?,'',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
               (S(r.get("kyhieu")), hoten, S(r.get("tinhchat")), S(r.get("lucluong")),
                S(r.get("doituong")), S(r.get("soca")), S(r.get("soqd")),
                S(r.get("noidung")), sdt, ngaynhan, ngayxong, S(r.get("donvi")),
                S(r.get("canbo")), S(r.get("ghichu")),
-               S(r.get("ngayyc")), S(r.get("namsinh"))))
+               S(r.get("ngayyc")), S(r.get("namsinh")),
+               S(r.get("phoihop")), ir.norm_loaiyc(r.get("loaiyc") or "")))
         added += 1
     return ok(added=added, skipped=skipped)
 

@@ -82,6 +82,7 @@ def start_server(data_dir, port, on_ready=None):
     db.ensure_column("giamsat", "namsinh", "TEXT")
     db.ensure_column("xacminh", "ngayyc", "TEXT")
     db.ensure_column("xacminh", "namsinh", "TEXT")
+    db.ensure_column("xacminh", "loaiyc", "TEXT")
 
     app = api.create_app(paths)
 
