@@ -1506,6 +1506,8 @@ def parse(raw, tab="gs"):
         # phiếu không BK nào ghi ngày → tính BK được nêu tên.
         keys = set(bk) if bk else {m.group(1) for l in lines for m in re.finditer(BK_RE, l)}
         r["loaiyc"] = ", ".join(t for k, t in (("2", "Định vị"), ("3", "CCDL")) if k in keys)
+        # Phiếu chỉ có BK4.1 (giám sát), không có BK4.2/BK4.3 → KHÔNG thêm vào tab Xác minh
+        r["chi_bk41"] = bool(keys) and not (keys & {"2", "3"})
         spans = [bk[k] for k in ("2", "3") if bk.get(k)]
         if spans:
             def _ts(x):

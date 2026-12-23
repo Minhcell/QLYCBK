@@ -304,7 +304,7 @@ def map_header_xm(h):
         return "ngayxong"
     if re.search(r"don vi|donvi", t):                           return "donvi"
     if re.search(r"luc luong|lucluong|^ll$", t):                return "lucluong"
-    if re.search(r"loai yeu cau|loai yc", t):
+    if re.search(r"loai yeu cau|loai yc|bien phap|^bk\b", t):
         return "loaiyc"
     if re.search(r"phoi hop|phoihop|trinh sat|lanh dao", t):
         return "phoihop"

@@ -926,8 +926,14 @@ def a_xm_import():
     if not can_write():
         return err("Cần đăng nhập để nhập dữ liệu")
     rows = _take_import_rows()
-    added = skipped = 0
+    added = skipped = bk41 = 0
     for r in rows:
+        # Dòng chỉ có BK4.1 (giám sát), không có BK4.2/BK4.3 → không thêm vào Xác minh
+        lyc_raw = ir.strip_vn(S(r.get("loaiyc")))
+        if lyc_raw and not ir.norm_loaiyc(lyc_raw) and \
+           re.search(r"4\s*[.,]\s*1|giam sat", lyc_raw):
+            bk41 += 1
+            continue
         hoten = S(r.get("hoten")); sdt = S(r.get("sdt"))
         ngaynhan = date_to_ts(r.get("ngaynhan") or hom_nay())
         ngayxong = S(r.get("ngayxong"))       # lưu nguyên dạng chữ
@@ -955,7 +961,7 @@ def a_xm_import():
                S(r.get("ngayyc")), S(r.get("namsinh")),
                S(r.get("phoihop")), ir.norm_loaiyc(r.get("loaiyc") or "")))
         added += 1
-    return ok(added=added, skipped=skipped)
+    return ok(added=added, skipped=skipped, bk41=bk41)
 
 
 _ACTIONS = {

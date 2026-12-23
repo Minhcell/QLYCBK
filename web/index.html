@@ -2524,12 +2524,13 @@ function btRowHtml(r, i) {
   const sel = (k) => `<select data-k="${k}" data-i="${i}" onchange="btEdit(this)" style="min-width:95px">
       ${btOptions(t, k, r.d[k])}</select>`;
   const cls = r.state === 'saved' ? 'bt-ok' : (r.state === 'error' || r.state === 'saveerr') ? 'bt-err'
-            : (r.state === 'wait' || r.state === 'reading') ? 'bt-wait' : '';
+            : (r.state === 'wait' || r.state === 'reading' || r.state === 'skip') ? 'bt-wait' : '';
   const stTxt = {wait:'⏳ Chờ đọc', reading:'⏳ Đang đọc...', ready:'✏️ Kiểm tra',
                  error:'❌ ' + esc(r.msg || 'Không đọc được'), saving:'⏳ Đang lưu...',
+                 skip:'⛔ ' + esc(r.msg || 'Không thêm'),
                  saved:'✅ Đã lưu' + (r.msg ? '<br><small>' + esc(r.msg) + '</small>' : ''),
                  saveerr:'❌ ' + esc(r.msg || 'Lỗi lưu')}[r.state] || '';
-  const ro = (r.state === 'wait' || r.state === 'reading' || r.state === 'saved') ? ' style="pointer-events:none"' : '';
+  const ro = (r.state === 'wait' || r.state === 'reading' || r.state === 'saved' || r.state === 'skip') ? ' style="pointer-events:none"' : '';
   return `<tr class="${cls}" id="bt-row-${i}"${ro}>
     <td>${i + 1}</td>
     <td><span class="bt-file" onclick="btOpenFile(${i})" title="Mở xem file">${esc(r.file.name)}</span></td>
@@ -2567,11 +2568,13 @@ function btStatus() {
   const n = bt.rows.length;
   const done = bt.rows.filter(r => !['wait', 'reading'].includes(r.state)).length;
   const saved = bt.rows.filter(r => r.state === 'saved').length;
+  const skipN = bt.rows.filter(r => r.state === 'skip').length;
   let msg;
   if (bt.busy) msg = `⏳ Đang đọc ${done}/${n} file scan... (có thể sửa các dòng đã đọc xong)`;
   else if (bt.saving) msg = `⏳ Đang lưu... ${saved}/${n}`;
   else msg = `✅ Đã đọc xong ${n} file. Kiểm tra, sửa thông tin rồi nhấn "Lưu tất cả".` +
-             (saved ? ` (Đã lưu ${saved}/${n})` : '');
+             (saved ? ` (Đã lưu ${saved}/${n})` : '') +
+             (skipN ? ` ⛔ ${skipN} file chỉ có BK4.1 sẽ không thêm vào Xác minh.` : '');
   $('bt-status').textContent = msg;
   $('bt-save').disabled = bt.busy || bt.saving ||
     !bt.rows.some(r => r.state === 'ready' || r.state === 'saveerr' || r.state === 'error');
@@ -2615,6 +2618,10 @@ async function btReadOne(r) {
     const res = await fetch('ocr.php', {method:'POST', body:fd});
     const d = await res.json();
     if (!d.ok) { r.state = 'error'; r.msg = d.msg || 'Không đọc được'; }
+    else if (bt.tab === 'xm' && d.chi_bk41) {
+      BT_FIELDS.forEach(k => { if (d[k]) r.d[k] = String(d[k]); });
+      r.state = 'skip'; r.msg = 'Chỉ có BK4.1 → không thêm vào Xác minh';
+    }
     else {
       BT_FIELDS.forEach(k => { if (d[k]) r.d[k] = String(d[k]); });
       r.state = 'ready';
@@ -2673,8 +2680,8 @@ async function btSave() {
   if (tab === 'gs') gsLoadList(); else xmLoadList();
   showToast(`✅ Đã lưu ${okN} yêu cầu` + (errN ? `, ${errN} lỗi (xem dòng màu đỏ)` : ''),
             errN ? 'warn' : 'ok', 6000);
-  if (!errN && bt.rows.every(r => r.state === 'saved')) setTimeout(() => {
-    if (!bt.saving && bt.rows.every(r => r.state === 'saved')) btClose();
+  if (!errN && bt.rows.every(r => r.state === 'saved' || r.state === 'skip')) setTimeout(() => {
+    if (!bt.saving && bt.rows.every(r => r.state === 'saved' || r.state === 'skip')) btClose();
   }, 1500);
 }
 
@@ -2727,6 +2734,11 @@ async function ocrProcess(tab, file) {
            <button class="btn btn-ghost btn-sm" onclick="toggleOcrRaw('${tab}')">🔍 Xem log lỗi</button>`;
       }
       ocrSetStatus(tab, errMsg, 'err');
+      return;
+    }
+
+    if (tab === 'xm' && d.chi_bk41) {
+      ocrSetStatus(tab, '⛔ Phiếu chỉ có BK4.1 (giám sát), không có BK4.2/BK4.3 → không thêm vào tab Xác minh. Hãy thêm ở tab Giám sát.', 'err');
       return;
     }
 
@@ -3040,7 +3052,8 @@ async function impConfirm(tab) {
       return;
     }
     if (d.ok) {
-      st.textContent = `✅ Hoàn tất! Đã nhập ${d.added} dòng mới, bỏ qua ${d.skipped} dòng trùng.`;
+      st.textContent = `✅ Hoàn tất! Đã nhập ${d.added} dòng mới, bỏ qua ${d.skipped} dòng trùng.` +
+        (d.bk41 ? ` Bỏ qua ${d.bk41} dòng chỉ có BK4.1 (không thêm vào Xác minh).` : '');
       st.className = 'ocr-status show ok';
       $(`${tab}-imp-btns`).style.display = 'none';
       $(`${tab}-imp-preview`).innerHTML = '';
