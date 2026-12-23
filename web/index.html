@@ -2568,7 +2568,7 @@ function btRowHtml(r, i) {
   const ro = (r.state === 'wait' || r.state === 'reading' || r.state === 'saved' || r.state === 'skip') ? ' style="pointer-events:none"' : '';
   return `<tr class="${cls}" id="bt-row-${i}"${ro}>
     <td>${i + 1}</td>
-    <td><span class="bt-file" onclick="btOpenFile(${i})" title="Mở xem file">${esc(r.file.name)}</span></td>
+    <td><span class="bt-file" onclick="btOpenFile(${i})" title="Mở xem file">${esc(r.label || r.file.name)}</span></td>
     <td>${inp('kyhieu', 'Ký hiệu', 110)}</td>
     <td>${inp('hoten', 'Họ tên', 130)}</td>
     <td>${inp('namsinh', 'Năm sinh', 70)}</td>
@@ -2607,7 +2607,7 @@ function btStatus() {
   let msg;
   if (bt.busy) msg = `⏳ Đang đọc ${done}/${n} file scan... (có thể sửa các dòng đã đọc xong)`;
   else if (bt.saving) msg = `⏳ Đang lưu... ${saved}/${n}`;
-  else msg = `✅ Đã đọc xong ${n} file. Kiểm tra, sửa thông tin rồi nhấn "Lưu tất cả".` +
+  else msg = `✅ Đã đọc xong ${n} yêu cầu. Kiểm tra, sửa thông tin rồi nhấn "Lưu tất cả".` +
              (saved ? ` (Đã lưu ${saved}/${n})` : '') +
              (skipN ? ` ⛔ ${skipN} file chỉ có BK4.1 sẽ không thêm vào Xác minh.` : '');
   $('bt-status').textContent = msg;
@@ -2632,6 +2632,7 @@ function btRemove(i) {
 function btOpenFile(i) {
   const r = bt.rows[i];
   if (!r) return;
+  if (r.part) { window.open('ocr_part.php?f=' + encodeURIComponent(r.part), '_blank'); return; }
   if (!r.url) r.url = URL.createObjectURL(r.file);
   window.open(r.url, '_blank');
 }
@@ -2652,6 +2653,12 @@ async function btReadOne(r) {
   try {
     const res = await fetch('ocr.php', {method:'POST', body:fd});
     const d = await res.json();
+    if (d.ok && d.multi && d.multi.length > 1) {
+      // file chung nhiều yêu cầu → thay dòng này bằng từng yêu cầu
+      const i = bt.rows.indexOf(r);
+      if (i >= 0) { bt.rows.splice(i, 1, ...btRowsFromMulti(r.file, d.multi, bt.tab)); btRender(); }
+      return;
+    }
     if (!d.ok) { r.state = 'error'; r.msg = d.msg || 'Không đọc được'; }
     else if (bt.tab === 'xm' && d.chi_bk41) {
       BT_FIELDS.forEach(k => { if (d[k]) r.d[k] = String(d[k]); });
@@ -2663,6 +2670,33 @@ async function btReadOne(r) {
     }
   } catch (e) { r.state = 'error'; r.msg = e.message; }
   if (bt.rows.includes(r)) btRenderRow(bt.rows.indexOf(r));
+}
+
+// 1 file PDF chứa nhiều yêu cầu → mỗi yêu cầu 1 dòng (file tách theo trang)
+function btRowsFromMulti(file, multi, tab) {
+  const base = file.name.replace(/\.[^.]+$/, '');
+  return multi.map((m, k) => {
+    const r = {file, d:{}, state:'ready', part: m.part || '',
+               label: `${file.name} — YC ${k + 1} (trang ${m.pages})`,
+               partName: `${base}_YC${k + 1}_trang${m.pages}.pdf`};
+    BT_FIELDS.forEach(f => { if (m[f]) r.d[f] = String(m[f]); });
+    if (tab === 'xm' && m.chi_bk41) { r.state = 'skip'; r.msg = 'Chỉ có BK4.1 → không thêm vào Xác minh'; }
+    return r;
+  });
+}
+function btOpenOverlay(tab, title) {
+  $('bt-title').textContent = (tab === 'xm' ? '📑 Xác minh' : '📑 Giám sát') + ' — ' + title;
+  $('bt-th-sdt').textContent = tab === 'xm' ? 'SĐT Xác Minh' : 'SĐT Giám Sát';
+  $('bt-th-bd').textContent = tab === 'xm' ? 'Ngày Đến' : 'Ngày BĐ';
+  $('bt-th-kt').textContent = tab === 'xm' ? 'Ngày BĐ - KT' : 'Ngày KT';
+  $('bt-th-loaiyc').style.display = tab === 'xm' ? '' : 'none';
+  $('ov-batch').classList.add('show');
+}
+function btStartMulti(tab, file, multi) {
+  if (bt.busy || bt.saving) { showToast('Đang xử lý lô file trước, vui lòng chờ', 'warn', 3000); return; }
+  bt = {tab, rows: btRowsFromMulti(file, multi, tab), busy:false, saving:false};
+  btOpenOverlay(tab, `file "${file.name}" có ${multi.length} yêu cầu`);
+  btRender();
 }
 
 async function btStart(tab, files) {
@@ -2703,7 +2737,14 @@ async function btSave() {
     const data = {};
     BT_FIELDS.forEach(k => data[k] = (r.d[k] || '').trim());
     try {
-      const d = await POST(tab + '_add', data, {scan: r.file});
+      let scanFile = r.file;
+      if (r.part) {                     // yêu cầu tách từ file chung → lưu đúng phần trang của nó
+        try {
+          const res = await fetch('ocr_part.php?f=' + encodeURIComponent(r.part));
+          if (res.ok) scanFile = new File([await res.blob()], r.partName || r.part, {type: 'application/pdf'});
+        } catch (e) {}
+      }
+      const d = await POST(tab + '_add', data, {scan: scanFile});
       if (d.ok) {
         r.state = 'saved'; okN++;
         r.msg = (d.warns && d.warns.length) ? '⚠️ ' + d.warns.join(', ') : '';
@@ -2772,6 +2813,11 @@ async function ocrProcess(tab, file) {
       return;
     }
 
+    if (d.multi && d.multi.length > 1) {
+      ocrSetStatus(tab, `📑 File có ${d.multi.length} yêu cầu — đã tách, kiểm tra trong bảng xem trước rồi bấm Lưu tất cả.`, 'ok');
+      btStartMulti(tab, file, d.multi);
+      return;
+    }
     if (tab === 'xm' && d.chi_bk41) {
       ocrSetStatus(tab, '⛔ Phiếu chỉ có BK4.1 (giám sát), không có BK4.2/BK4.3 → không thêm vào tab Xác minh. Hãy thêm ở tab Giám sát.', 'err');
       return;

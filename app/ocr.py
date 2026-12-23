@@ -111,6 +111,13 @@ def handle(paths):
                        "cho file scan ảnh."})
         raw, has_vie, log = _run_ocr(tess, tmp_in, ext, uid, raw, log)
 
+    # Nhiều phiếu yêu cầu scan chung 1 file PDF → tách từng yêu cầu
+    multi = None
+    if ext == "pdf" and len(raw.strip()) >= 20:
+        try:
+            multi = _split_requests(raw, tmp_in, uid, tab, log)
+        except Exception as e:
+            log.append("split LỖI %s" % str(e)[:100])
     _rm(tmp_in)
     if RUN_ERR:
         log.extend(RUN_ERR[-6:])
@@ -143,7 +150,91 @@ def handle(paths):
                              "của Tesseract để đọc đúng tiếng Việt."})
         return jsonify(d)
 
+    if multi:
+        return jsonify({"ok": True, "multi": multi, "debug": log, "raw_text": raw[:3000]})
     return _send(parse(raw, tab), raw, log)
+
+
+# ══════════════════════════════════════════════════════════
+#  TÁCH NHIỀU YÊU CẦU TRONG 1 FILE PDF
+#  Trang bắt đầu 1 phiếu mới: đầu trang có quốc hiệu "CỘNG HÒA XÃ HỘI…/Độc lập…"
+#  hoặc "CÔNG AN TỈNH/PHƯỜNG…" kèm "Số: …/…".
+# ══════════════════════════════════════════════════════════
+def _is_doc_start(page_text):
+    top = [l for l in page_text.split("\n") if l.strip()][:16]
+    t = _strip_vn(" ".join(top)).lower()
+    if re.search(r"cong\s*h[o0]a\s*x[a]\s*h[o0]i|d[o0]c\s*l[a]p\s*[-–—.]?\s*t[u]\s*d[o0]"
+                 r"|h[a]nh\s*ph[u]c", t):
+        return True
+    return bool(re.search(r"c[o0]ng\s*an\s*(?:tinh|thanh\s*pho|phuong|xa)", t) and
+                re.search(r"\bs[o0]\s*[:.]?\s*\d{1,5}\s*/\s*[a-z]", t))
+
+
+def _split_pages(raw):
+    if "--- TRANG " in raw:
+        parts = re.split(r"\n*--- TRANG (\d+) ---\n", raw)
+        pages = []
+        for k in range(1, len(parts) - 1, 2):
+            pages.append((int(parts[k]), parts[k + 1]))
+        return pages
+    if "\f" in raw:
+        return [(i + 1, t) for i, t in enumerate(raw.split("\f")) if t.strip()]
+    return []
+
+
+def _cleanup_parts():
+    try:
+        now = time.time()
+        for fn in os.listdir(TMP):
+            if fn.startswith("part_") and now - os.path.getmtime(os.path.join(TMP, fn)) > 86400:
+                _rm(os.path.join(TMP, fn))
+    except Exception:
+        pass
+
+
+def _split_requests(raw, tmp_in, uid, tab, log):
+    pages = _split_pages(raw)
+    if len(pages) < 2:
+        return None
+    groups = []
+    for no, txt in pages:
+        if not groups or _is_doc_start(txt):
+            groups.append([])
+        groups[-1].append((no, txt))
+    log.append("split: %d trang → %d yêu cầu" % (len(pages), len(groups)))
+    if len(groups) < 2:
+        return None
+    _cleanup_parts()
+    gs = find_gs()
+    out = []
+    for k, g in enumerate(groups, 1):
+        a, b = g[0][0], g[-1][0]
+        text = "".join("\n\n--- TRANG %d ---\n%s" % (no, t) for no, t in g)
+        d = parse(text, tab)
+        part = ""
+        if gs:
+            name = "part_%s_%d.pdf" % (uid, k)
+            dst = os.path.join(TMP, name)
+            rc, _ = _run([gs, "-dNOPAUSE", "-dBATCH", "-dQUIET", "-sDEVICE=pdfwrite",
+                          "-dFirstPage=%d" % a, "-dLastPage=%d" % b,
+                          "-sOutputFile=" + dst, tmp_in])
+            if os.path.isfile(dst) and os.path.getsize(dst) > 500:
+                part = name
+        d["pages"] = ("%d" % a) if a == b else ("%d-%d" % (a, b))
+        d["part"] = part
+        out.append(d)
+    return out
+
+
+def send_part(paths, name):
+    """Tải file PDF đã tách (để lưu kèm từng yêu cầu)."""
+    from flask import send_file, abort
+    if not re.match(r"^part_\d+_\d+_\d+\.pdf$", name or ""):
+        abort(404)
+    p = os.path.join(_ascii_tmp(os.path.join(paths["uploads"], "tmp")), name)
+    if not os.path.isfile(p):
+        abort(404)
+    return send_file(p, mimetype="application/pdf", download_name=name)
 
 
 def _send(d, raw, log):
