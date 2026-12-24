@@ -243,6 +243,19 @@ table tbody tr:hover td{background:#f5f8ff;}
   font-size:22px;cursor:pointer;line-height:1;padding:0 2px;}
 .mclose:hover{color:#fff;}
 .mbody{flex:1;overflow-y:auto;padding:16px 18px;}
+/* Khung Sửa: phóng to / thu nhỏ, khi phóng to hiện file scan bên phải để đối chiếu */
+.mzoom{margin-left:auto;margin-right:8px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.4);
+  color:#fff;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;font-family:inherit;}
+.mzoom:hover{background:rgba(255,255,255,.3);}
+#edit-modal.big{width:98vw;max-width:98vw;height:95vh;max-height:95vh;}
+#edit-modal.big #edit-body{display:flex;gap:12px;overflow:hidden;}
+#edit-modal.big #edit-main{flex:1 1 52%;overflow-y:auto;padding-right:4px;}
+#edit-modal.big #edit-prev{display:flex !important;flex:1 1 48%;flex-direction:column;min-width:0;}
+#edit-modal.big .frow textarea{min-height:170px;}
+#edit-modal.big .frow input,#edit-modal.big .frow select{font-size:13.5px;padding:7px 9px;}
+#edit-prev iframe{flex:1;width:100%;border:1px solid #d0daea;border-radius:8px;background:#f5f7fb;}
+.eprev-hdr{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;
+  color:#1558b0;margin-bottom:6px;}
 .mtabs2{display:flex;background:#f5f7fb;border-bottom:1px solid #d0daea;margin:-16px -18px 14px;}
 .mtab2{padding:9px 18px;border:none;background:none;cursor:pointer;
   font-size:12px;font-weight:600;color:#8a9ab8;
@@ -881,12 +894,14 @@ table tbody tr:hover td{background:#f5f8ff;}
 
 <!-- ══ MODAL SỬA ══ -->
 <div class="ov" id="ov-edit">
-  <div class="modal">
+  <div class="modal" id="edit-modal">
     <div class="mhdr" id="edit-hdr">
       <h2 id="edit-title">Sửa</h2>
+      <button class="mzoom" id="edit-zoom" onclick="editZoom()" title="Phóng to / Thu nhỏ khung sửa">⤢ Phóng to</button>
       <button class="mclose" onclick="closeOv('ov-edit')">✕</button>
     </div>
-    <div class="mbody">
+    <div class="mbody" id="edit-body">
+     <div id="edit-main">
       <div class="mtabs2">
         <button class="mtab2" id="et-info" onclick="editTab('info')">📝 Thông Tin</button>
         <button class="mtab2" id="et-kq"   onclick="editTab('kq')">📄 Kết Quả Văn Bản</button>
@@ -942,6 +957,12 @@ table tbody tr:hover td{background:#f5f8ff;}
         </div>
         <div id="kq-list"></div>
       </div>
+    </div>
+     <div id="edit-prev" style="display:none">
+       <div class="eprev-hdr"><span>📎 File scan</span><a id="edit-prev-open" target="_blank" class="btn btn-ghost btn-xs">Mở tab mới</a></div>
+       <iframe id="edit-prev-frame" title="Xem file scan"></iframe>
+       <div id="edit-prev-none" class="ld" style="display:none;font-size:12px">Yêu cầu này chưa có file scan.</div>
+     </div>
     </div>
     <input type="hidden" id="e-tab">
     <input type="hidden" id="e-id">
@@ -2145,6 +2166,8 @@ async function openEdit(tab, id, goKQ) {
   $('e-row-loaiyc').style.display = isGs ? 'none' : '';
   $('e-scan').value = '';
   $('e-scan-cur').textContent = r.scan_file ? '📎 Hiện tại: ' + r.scan_file : '';
+  EDIT_SCAN = r.scan_file || '';
+  editZoomApply();
 
   // Sync select options trong modal
   const t = isGs ? 'gs' : 'xm';
@@ -2171,6 +2194,31 @@ function editTab(t) {
     $('ep-'+n).style.display = n===t ? '' : 'none';
     $('et-'+n).className = 'mtab2' + (n===t ? ' on' : '');
   });
+}
+
+// ── Phóng to / thu nhỏ khung Sửa (nhớ lựa chọn) ──
+let EDIT_SCAN = '';
+function editZoomApply() {
+  let big = false;
+  try { big = localStorage.getItem('qlyc_edit_big') === '1'; } catch (e) {}
+  $('edit-modal').classList.toggle('big', big);
+  $('edit-zoom').textContent = big ? '⤡ Thu nhỏ' : '⤢ Phóng to';
+  $('edit-main').scrollTop = 0; $('edit-body').scrollTop = 0;
+  const fr = $('edit-prev-frame'), none = $('edit-prev-none'), op = $('edit-prev-open');
+  if (big && EDIT_SCAN) {
+    if (fr.dataset.src !== EDIT_SCAN) { fr.src = EDIT_SCAN; fr.dataset.src = EDIT_SCAN; }
+    fr.style.display = ''; none.style.display = 'none';
+    op.href = EDIT_SCAN; op.style.display = '';
+  } else {
+    if (!big) { fr.removeAttribute('src'); fr.dataset.src = ''; }
+    fr.style.display = EDIT_SCAN ? '' : 'none';
+    none.style.display = EDIT_SCAN ? 'none' : ''; op.style.display = EDIT_SCAN ? '' : 'none';
+  }
+}
+function editZoom() {
+  const big = !$('edit-modal').classList.contains('big');
+  try { localStorage.setItem('qlyc_edit_big', big ? '1' : '0'); } catch (e) {}
+  editZoomApply();
 }
 
 async function editSave() {
