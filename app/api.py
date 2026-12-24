@@ -152,6 +152,11 @@ def create_app(paths):
         import ocr
         return ocr.handle(PATHS)
 
+    @app.route("/ocr_info.php", methods=["GET"])
+    def ocr_info_php():
+        import ocr
+        return ocr.ocr_info()
+
     @app.route("/ocr_part.php", methods=["GET"])
     def ocr_part_php():
         import ocr

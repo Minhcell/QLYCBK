@@ -2616,8 +2616,14 @@ function btOptions(tab, key, cur) {
 
 function btRowHtml(r, i) {
   const t = bt.tab;
+  // Số YC / ngày chưa đọc được (thường do ghi tay quá khó đọc) → viền đỏ để nhập tay
+  const need = k => (k === 'kyhieu' && !/^\s*\d+\s*\//.test(r.d.kyhieu || '')) ||
+                    ((k === 'ngaynhan' || k === 'ngayxong') && !(r.d[k] || '').trim());
   const inp = (k, ph, w) => `<input data-k="${k}" data-i="${i}" value="${esc(r.d[k] || '')}"
-      placeholder="${ph || ''}" style="min-width:${w || 90}px" oninput="btEdit(this)">`;
+      placeholder="${need(k) ? 'Chưa đọc được – nhập tay' : (ph || '')}"
+      style="min-width:${w || 90}px${(need(k) && r.state === 'ready') ? ';border:2px solid #e53935;background:#fff5f5' : ''}"
+      title="${need(k) ? 'App chưa đọc được (có thể do ghi tay), vui lòng kiểm tra và nhập tay' : ''}"
+      oninput="btEdit(this)">`;
   const sel = (k) => `<select data-k="${k}" data-i="${i}" onchange="btEdit(this)" style="min-width:95px">
       ${btOptions(t, k, r.d[k])}</select>`;
   const cls = (r.state !== 'saved' && r.state !== 'skip' && (r.dup || r.dupRow)) ? 'bt-dup'
@@ -2864,7 +2870,9 @@ async function btStart(tab, files) {
   $('bt-th-loaiyc').style.display = tab === 'xm' ? '' : 'none';
   $('ov-batch').classList.add('show');
   btRender();
-  // đọc song song 2 file một lúc cho nhanh
+  // đọc song song nhiều file theo số nhân CPU của máy chủ (2–6 file một lúc)
+  let nw = 2;
+  try { const inf = await (await fetch('ocr_info.php')).json(); if (inf && inf.cpu) nw = Math.max(2, Math.min(6, Math.floor(inf.cpu / 2) + 1)); } catch (e) {}
   const queue = bt.rows.slice();
   const worker = async () => {
     while (queue.length) {
@@ -2872,7 +2880,7 @@ async function btStart(tab, files) {
       if (bt.rows.includes(r)) await btReadOne(r);
     }
   };
-  await Promise.all([worker(), worker()]);
+  await Promise.all(Array.from({length: Math.min(nw, queue.length)}, () => worker()));
   bt.busy = false;
   btStatus();
   await btCheckDup();
