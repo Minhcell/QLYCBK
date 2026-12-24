@@ -151,7 +151,9 @@ def handle(paths):
         return jsonify(d)
 
     if isinstance(multi, dict) and multi.get("single"):
-        return _send(parse(multi["single"], tab), raw, log)
+        d = parse(multi["single"], tab)
+        d["cv_kem"] = True              # có công văn kèm → lưu cả file (công văn + yêu cầu)
+        return _send(d, raw, log)
     if multi:
         return jsonify({"ok": True, "multi": multi, "debug": log, "raw_text": raw[:3000]})
     return _send(parse(raw, tab), raw, log)
@@ -198,8 +200,8 @@ def _cleanup_parts():
 #  Yêu cầu : ký "LÃNH ĐẠO PA06", "LÃNH ĐẠO CÔNG AN THÀNH PHỐ/TỈNH", "LÃNH ĐẠO CỤC A06"...
 #  Công văn: chỉ chữ ký đơn vị yêu cầu "TRƯỞNG PHÒNG", "KT. TRƯỞNG PHÒNG", "PHÓ TRƯỞNG PHÒNG"...
 _YC_SIG = re.compile(
-    r"LANH\s*DA[O0]\s*(?:PH[O0]NG\s*)?(?:P\s*A\s*[O0]?\s*6|A\s*[O0]?\s*6|CUC|C[O0]NG\s*AN|"
-    r"CA\s*(?:TP|TINH|THANH)|BO\s*CONG\s*AN|TONG\s*CUC)")
+    r"L[A4]NH\s*D[A4][O0]|P\s*A\s*[O0]\s*6\b|(?<![A-Z])A\s*[O0]\s*6\b|CUC\s*A|"
+    r"PHE\s*DUYET|C[O0]NG\s*AN\s*(?:THANH\s*PH[O0]|TINH|TP)\b")
 _CV_SIG = re.compile(
     r"(?<![A-Z])(?:K\s*\.?\s*T\s*[.:]?\s*)?(?:PH[O0]\s*)?(?:TRU[O0]NG\s*PH[O0]NG|GIAM\s*D[O0]C|"
     r"TRU[O0]NG\s*C[O0]NG\s*AN|CHI\s*HUY\s*TRU[O0]NG|DOI\s*TRU[O0]NG|THU\s*TRU[O0]NG)")
@@ -210,7 +212,7 @@ def _upper_lines(txt, tail_frac=0.35):
     out = []
     for ln in lines[int(len(lines) * tail_frac):]:
         letters = [c for c in ln if c.isalpha()]
-        if len(letters) >= 4 and sum(c.isupper() for c in letters) >= 0.7 * len(letters):
+        if len(letters) >= 4 and sum(c.isupper() for c in letters) >= 0.6 * len(letters):
             out.append(_strip_vn(ln).upper())
     return out
 
@@ -221,22 +223,65 @@ def _page_sig(txt):
     ups = _upper_lines(txt)
     if any(_YC_SIG.search(u) for u in ups):
         return "yc"
+    # dòng chức danh viết thường/hoa lẫn: ngắn, không có dấu ":" ("Lãnh đạo PA06", "Lãnh đạo Cục A06")
+    lines = [l for l in txt.split("\n") if l.strip()]
+    for ln in lines[int(len(lines) * 0.35):]:
+        if ":" in ln:
+            continue
+        u = _strip_vn(ln).upper()
+        hits = re.findall(r"L[A4]NH\s*D[A4][O0]\s*(?:P\s*A\s*[O0]\s*6|A\s*[O0]\s*6|CUC|C[O0]NG\s*AN)", u)
+        # 1 dòng chức danh ngắn, hoặc nhiều ô ký nằm chung 1 dòng ("Lãnh đạo PA06  Lãnh đạo Cục A06")
+        if hits and (len(ln.split()) <= 9 or len(hits) >= 2):
+            return "yc"
     if any(_CV_SIG.search(u) for u in ups):
         return "cv"
     return None
 
 
-def _group_kind(g, sigs):
-    """'yc' = phiếu yêu cầu, 'cv' = công văn đề xuất."""
-    if "yc" in sigs:
-        return "yc"
+_REQ_LABELS = [r"h[o0]\s*(?:va\s*)?ten", r"nam\s*sinh", r"(?:so\s*)?dien\s*thoai|\bsdt\b",
+               r"loai\s*doi\s*tuong", r"tinh\s*chat", r"tom\s*tat", r"bien\s*phap",
+               r"\bbk\s*4\s*[.,]\s*[123]", r"que\s*quan|noi\s*o|thuong\s*tru"]
+_CV_LABELS = [r"\bv\s*/\s*v\b", r"kinh\s*gui", r"noi\s*nhan", r"nhu\s*tren", r"luu\s*[:.]?\s*vt",
+              r"de\s*xuat"]
+
+
+def _feat(g):
     t = _strip_vn("\n".join(x[1] for x in g)).lower()
-    has_req = bool(re.search(r"\bbk\s*4\s*[.,]\s*[123]|bien\s*phap\s*ktnv|loai\s*doi\s*tuong", t))
-    if "cv" in sigs:
-        return "yc" if (has_req and not re.search(r"\bv\s*/\s*v\b|kinh\s*gui|noi\s*nhan", t)) else "cv"
-    if not has_req and re.search(r"noi\s*nhan|\bv\s*/\s*v\b|kinh\s*gui", t):
-        return "cv"
-    return "yc"
+    return (sum(1 for r_ in _REQ_LABELS if re.search(r_, t)),
+            sum(1 for r_ in _CV_LABELS if re.search(r_, t)))
+
+
+def _group_kinds(groups, gsigs):
+    """'yc' = phiếu yêu cầu, 'cv' = công văn đề xuất.
+    1) Có văn bản mang mục ký LÃNH ĐẠO PA06/CA TP/CỤC A06 → chỉ những văn bản đó là yêu cầu,
+       còn lại là công văn.
+    2) Không đọc được mục ký → dựa vào thể thức: công văn có V/v, Kính gửi, Nơi nhận…,
+       phiếu yêu cầu có nhiều mục thông tin (họ tên, năm sinh, loại đối tượng, biện pháp…)."""
+    if any("yc" in sg for sg in gsigs):
+        return ["yc" if "yc" in sg else "cv" for sg in gsigs]
+    feats = [_feat(g) for g in groups]
+    kinds = []
+    for (fr, fc), sg in zip(feats, gsigs):
+        if fc >= 2 and fr <= 4:
+            kinds.append("cv")
+        elif fc >= 1 and fr <= 2:
+            kinds.append("cv")
+        elif "cv" in sg and fr <= 3:
+            kinds.append("cv")
+        else:
+            kinds.append("yc")
+    # tất cả đều bị coi là yêu cầu nhưng có văn bản mang thể thức công văn rõ hơn hẳn
+    if len(kinds) >= 2 and any(f[1] <= 1 for f in feats):
+        # có văn bản không mang thể thức công văn (phiếu yêu cầu) → văn bản nào có
+        # từ 2 dấu hiệu công văn trở lên (V/v, Kính gửi, Nơi nhận, Như trên, Lưu VT…) là công văn
+        for i, (fr, fc) in enumerate(feats):
+            if fc >= 2:
+                kinds[i] = "cv"
+    if kinds and all(k == "cv" for k in kinds):
+        # không còn yêu cầu nào → coi văn bản nhiều mục thông tin nhất là yêu cầu
+        i = max(range(len(feats)), key=lambda k: feats[k][0])
+        kinds[i] = "yc"
+    return kinds
 
 
 def _split_requests(raw, tmp_in, uid, tab, log):
@@ -256,7 +301,7 @@ def _split_requests(raw, tmp_in, uid, tab, log):
         if sg:
             gsigs[-1].append(sg)
         prev_end = bool(sg)
-    kinds = [(_group_kind(g, sg), 0) for g, sg in zip(groups, gsigs)]
+    kinds = [(k, 0) for k in _group_kinds(groups, gsigs)]
     log.append("split: %d trang → %d văn bản %s" % (
         len(pages), len(groups),
         ", ".join("%s(trang %d-%d)" % (k, g[0][0], g[-1][0]) for (k, _), g in zip(kinds, groups))))

@@ -3035,7 +3035,8 @@ async function ocrProcess(tab, file) {
         `Rồi khởi động lại Apache và thử lại.`;
       ocrSetStatus(tab, '⚠️ ' + d.warning, 'err');
     } else {
-      ocrSetStatus(tab, '✅ Đọc file thành công! Kiểm tra thông tin và nhấn "Điền Vào Form"', 'ok');
+      ocrSetStatus(tab, '✅ Đọc file thành công! Kiểm tra thông tin và nhấn "Điền Vào Form"' +
+        (d.cv_kem ? '\n📎 File có 1 yêu cầu + công văn: chỉ đọc thông tin phiếu yêu cầu, khi lưu kèm cả file (yêu cầu + công văn).' : ''), 'ok');
     }
     ocrDupCheck(tab, d);
 
