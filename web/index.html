@@ -1464,7 +1464,7 @@ async function gsSave() {
     else
       showToast('✅ Đã lưu yêu cầu giám sát thành công!', 'ok', 5000);
     if ($('gs-ocr-dup')) $('gs-ocr-dup').style.display = 'none';
-    gsReset(); gsLoadList();
+    gsReset(); ocrClear('gs'); gsLoadList();   // form + ô đọc scan trống để nhập yêu cầu mới
   } else {
     showToast(d.msg || '❌ Lỗi khi lưu!', 'err', 5000);
     showFMsg('gs-fmsg', d.msg || '❌ Lỗi', 'err');
@@ -1648,7 +1648,7 @@ async function xmSave() {
     else
       showToast('✅ Đã lưu yêu cầu xác minh thành công!', 'ok', 5000);
     if ($('xm-ocr-dup')) $('xm-ocr-dup').style.display = 'none';
-    xmReset(); xmLoadList();
+    xmReset(); ocrClear('xm'); xmLoadList();   // form + ô đọc scan trống để nhập yêu cầu mới
   } else {
     showToast(d.msg || '❌ Lỗi khi lưu!', 'err', 5000);
     showFMsg('xm-fmsg', d.msg || '❌ Lỗi', 'err');
@@ -2867,6 +2867,7 @@ async function btSave() {
   }
   bt.saving = false; btStatus();
   if (tab === 'gs') gsLoadList(); else xmLoadList();
+  if (okN) { ocrClear(tab); if ($(`${tab}-ocr-dup`)) $(`${tab}-ocr-dup`).style.display = 'none'; }
   showToast(`✅ Đã lưu ${okN} yêu cầu` + (errN ? `, ${errN} lỗi (xem dòng màu đỏ)` : ''),
             errN ? 'warn' : 'ok', 6000);
   if (!errN && bt.rows.every(r => r.state === 'saved' || r.state === 'skip')) setTimeout(() => {
