@@ -483,6 +483,105 @@ def _ap_luc(d):
     return d
 
 
+# ══════════════════════════════════════════════════════════
+#  KIỂM TRA TRÙNG khi đọc scan (trước khi lưu)
+#  TRÙNG YÊU CẦU = cùng Số YC + cùng Đơn vị + cùng Ngày BĐ và Ngày KT.
+#  Ngoài ra báo thêm trường nào trùng (SĐT, họ tên) để người dùng tự quyết.
+# ══════════════════════════════════════════════════════════
+def _dup_so(kyhieu):
+    t = S(kyhieu).split(",")[0]
+    t = re.split(r"\s+ng[àa]y\b", t, flags=re.I)[0]
+    return re.sub(r"\s+", "", t).upper()
+
+
+def _dup_dv(dv):
+    t = ir.strip_vn(S(dv))
+    m = re.search(r"(?<![a-z0-9])p\s*([ac])\s*0?(\d{1,2})(?!\d)", t)
+    if m:
+        return "p%s%02d" % (m.group(1), int(m.group(2)))
+    t = re.sub(r"\b(cong an|ca)\b", " ", t)
+    return re.sub(r"[^a-z0-9]", "", t)
+
+
+def _dup_dates(*vals):
+    out = []
+    for v in vals:
+        if isinstance(v, int) or (isinstance(v, str) and v.isdigit() and len(v) > 8):
+            if int(v):
+                out.append(time.strftime("%d/%m/%Y", time.localtime(int(v))))
+            continue
+        for m in re.finditer(r"(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{2,4})", S(v)):
+            y = m.group(3)
+            y = int("20" + y) if len(y) == 2 else int(y)
+            out.append("%02d/%02d/%04d" % (int(m.group(1)), int(m.group(2)), y))
+    return tuple(out)
+
+
+def _dup_phones(t):
+    return {re.sub(r"\D", "", x) for x in re.split(r"[;,/\n]| - ", S(t))
+            if len(re.sub(r"\D", "", x)) >= 8}
+
+
+def _dup_name(t):
+    import unicodedata
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", S(t))).strip().lower()
+
+
+def a_dup_check():
+    if not can_write():
+        return err("Cần đăng nhập")
+    import json as _json
+    tab = "xm" if request.form.get("tab") == "xm" else "gs"
+    try:
+        rows = _json.loads(request.form.get("rows") or "[]")
+    except Exception:
+        rows = []
+    if tab == "gs":
+        recs = db.q("SELECT id,kyhieu,hoten,donvi,sdtgiamsat AS sdt,ngaynhan,ngayxong "
+                     "FROM giamsat")
+    else:
+        recs = db.q("SELECT id,kyhieu,hoten,donvi,sdtxacminh AS sdt,ngaynhan,ngayxong "
+                     "FROM xacminh")
+    idx = []
+    for r in recs:
+        r = dict(r)
+        dts = _dup_dates(r["ngaynhan"], r["ngayxong"]) if tab == "gs" else _dup_dates(r["ngayxong"])
+        idx.append((r, _dup_so(r["kyhieu"]), _dup_dv(r["donvi"]), dts,
+                    _dup_phones(r["sdt"]), _dup_name(r["hoten"])))
+    out = []
+    for x in rows:
+        so, dv = _dup_so(x.get("kyhieu")), _dup_dv(x.get("donvi"))
+        dts = _dup_dates(x.get("ngaynhan"), x.get("ngayxong")) if tab == "gs" \
+            else _dup_dates(x.get("ngayxong"))
+        ph, nm = _dup_phones(x.get("sdt")), _dup_name(x.get("hoten"))
+        best, bkey = None, (-1, -1)
+        for r, rso, rdv, rdts, rph, rnm in idx:
+            f = []
+            if so and so == rso:
+                f.append("Số YC")
+            if dv and dv == rdv:
+                f.append("Đơn vị")
+            if dts and dts == rdts:
+                f.append("Ngày BĐ-KT")
+            if ph and ph & rph:
+                f.append("SĐT")
+            if nm and nm == rnm:
+                f.append("Họ tên")
+            if not ({"Số YC", "SĐT", "Họ tên"} & set(f)):
+                continue
+            dup = "Số YC" in f and "Đơn vị" in f and "Ngày BĐ-KT" in f
+            key = (1 if dup else 0, len(f))
+            if key > bkey:
+                bkey, best = key, (r, f, dup)
+        if best:
+            r, f, dup = best
+            out.append({"dup": dup, "fields": f, "id": r["id"],
+                        "kyhieu": S(r["kyhieu"]), "hoten": S(r["hoten"])})
+        else:
+            out.append({"dup": False, "fields": []})
+    return ok(data=out)
+
+
 def a_gs_add():
     if not can_write():
         return err("Cần đăng nhập để thêm dữ liệu")
@@ -512,6 +611,8 @@ def a_gs_add():
         return err("Lỗi lưu CSDL: %s" % e)
 
     msg = "Lưu thành công"
+    if request.form.get("nowarn"):
+        warns = []                      # đã xem báo trùng lúc đọc scan → không báo lại
     if warns:
         msg += " (Lưu ý: " + ", ".join(warns) + ")"
     return ok(id=nid, msg=msg, warns=warns)
@@ -685,6 +786,8 @@ def a_xm_add():
         return err("Lỗi lưu CSDL: %s" % e)
 
     msg = "Lưu thành công"
+    if request.form.get("nowarn"):
+        warns = []
     if warns:
         msg += " (Lưu ý: " + ", ".join(warns) + ")"
     return ok(id=nid, msg=msg, warns=warns)
@@ -972,6 +1075,7 @@ def a_xm_import():
 _ACTIONS = {
     "dm_all": a_dm_all, "dm_add": a_dm_add, "dm_del": a_dm_del,
     "gs_list": a_gs_list, "gs_get": a_gs_get, "gs_add": a_gs_add,
+    "dup_check": a_dup_check,
     "gs_edit": a_gs_edit, "gs_del": a_gs_del, "gs_del_all": a_gs_del_all,
     "gs_kq_add": a_gs_kq_add, "gs_kq_del": a_gs_kq_del,
     "xm_list": a_xm_list, "xm_get": a_xm_get, "xm_add": a_xm_add,

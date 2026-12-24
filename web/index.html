@@ -220,6 +220,10 @@ table tbody tr:hover td{background:#f5f8ff;}
 .bt-tbl td{vertical-align:top;padding:3px 4px !important;}
 .bt-tbl tr.bt-ok td{background:#ecfdf3;}
 .bt-tbl tr.bt-err td{background:#fdecea;}
+.bt-tbl tr.bt-dup td{background:#ffe9e6;}
+.bt-dupmsg{color:#c62828;font-weight:600;font-size:11px;white-space:normal;min-width:170px;margin-top:2px;}
+.ocr-dup{display:none;margin-top:6px;padding:6px 9px;border-radius:6px;background:#fdecea;
+  border:1px solid #f5c2c0;color:#b71c1c;font-size:12px;font-weight:600;white-space:pre-line;}
 .bt-tbl tr.bt-wait td{opacity:.6;}
 .bt-st{font-size:11px;white-space:nowrap;}
 .bt-file{font-size:11px;max-width:140px;word-break:break-all;color:#1558b0;cursor:pointer;text-decoration:underline;}
@@ -1450,7 +1454,8 @@ async function gsSave() {
     lucluong:val('gs-lucluong'),
     donvi:val('gs-donvi'), phoihop:val('gs-phoihop'),
     canbo:val('gs-canbo'), ghichu:val('gs-ghichu'),
-    ngayyc:val('gs-ngayyc'), namsinh:val('gs-namsinh')};
+    ngayyc:val('gs-ngayyc'), namsinh:val('gs-namsinh'),
+    nowarn: ($('gs-ocr-dup') && $('gs-ocr-dup').style.display === 'block') ? 1 : ''};
   const files = {scan: $('gs-scan').files[0]};
   const d = await POST(action, data, files);
   if (d.ok) {
@@ -1458,6 +1463,7 @@ async function gsSave() {
       showToast('✅ Đã lưu! ⚠️ Lưu ý: ' + d.warns.join(', '), 'warn', 5000);
     else
       showToast('✅ Đã lưu yêu cầu giám sát thành công!', 'ok', 5000);
+    if ($('gs-ocr-dup')) $('gs-ocr-dup').style.display = 'none';
     gsReset(); gsLoadList();
   } else {
     showToast(d.msg || '❌ Lỗi khi lưu!', 'err', 5000);
@@ -1632,7 +1638,8 @@ async function xmSave() {
     lucluong:val('xm-lucluong'),
     donvi:val('xm-donvi'), phoihop:val('xm-phoihop'),
     loaiyc:val('xm-loaiyc'), ghichu:val('xm-ghichu'),
-    ngayyc:val('xm-ngayyc'), namsinh:val('xm-namsinh')};
+    ngayyc:val('xm-ngayyc'), namsinh:val('xm-namsinh'),
+    nowarn: ($('xm-ocr-dup') && $('xm-ocr-dup').style.display === 'block') ? 1 : ''};
   const files = {scan: $('xm-scan').files[0]};
   const d = await POST(action, data, files);
   if (d.ok) {
@@ -1640,6 +1647,7 @@ async function xmSave() {
       showToast('✅ Đã lưu! ⚠️ Lưu ý: ' + d.warns.join(', '), 'warn', 5000);
     else
       showToast('✅ Đã lưu yêu cầu xác minh thành công!', 'ok', 5000);
+    if ($('xm-ocr-dup')) $('xm-ocr-dup').style.display = 'none';
     xmReset(); xmLoadList();
   } else {
     showToast(d.msg || '❌ Lỗi khi lưu!', 'err', 5000);
@@ -2528,9 +2536,9 @@ function dvSelect(sel, v) {
 function ocrPick(tab, files) {
   const list = Array.from(files || []).filter(f => /\.(pdf|jpe?g|png|docx?)$/i.test(f.name));
   if (!list.length) return;
+  try { $(`${tab}-ocr-file`).value = ''; } catch (e) {}   // chọn lại đúng file đó vẫn đọc được
   if (list.length === 1) { ocrProcess(tab, list[0]); return; }
   btStart(tab, list);
-  $(`${tab}-ocr-file`).value = '';
 }
 
 function btOptions(tab, key, cur) {
@@ -2558,7 +2566,8 @@ function btRowHtml(r, i) {
       placeholder="${ph || ''}" style="min-width:${w || 90}px" oninput="btEdit(this)">`;
   const sel = (k) => `<select data-k="${k}" data-i="${i}" onchange="btEdit(this)" style="min-width:95px">
       ${btOptions(t, k, r.d[k])}</select>`;
-  const cls = r.state === 'saved' ? 'bt-ok' : (r.state === 'error' || r.state === 'saveerr') ? 'bt-err'
+  const cls = (r.state !== 'saved' && r.state !== 'skip' && (r.dup || r.dupRow)) ? 'bt-dup'
+            : r.state === 'saved' ? 'bt-ok' : (r.state === 'error' || r.state === 'saveerr') ? 'bt-err'
             : (r.state === 'wait' || r.state === 'reading' || r.state === 'skip') ? 'bt-wait' : '';
   const stTxt = {wait:'⏳ Chờ đọc', reading:'⏳ Đang đọc...', ready:'✏️ Kiểm tra',
                  error:'❌ ' + esc(r.msg || 'Không đọc được'), saving:'⏳ Đang lưu...',
@@ -2584,7 +2593,7 @@ function btRowHtml(r, i) {
     ${t === 'xm' ? `<td><select data-k="loaiyc" data-i="${i}" onchange="btEdit(this)" style="min-width:110px">
       ${['', 'Định vị', 'CCDL', 'Định vị, CCDL'].map(v =>
         `<option value="${v}"${(r.d.loaiyc || '') === v ? ' selected' : ''}>${v || '--'}</option>`).join('')}</select></td>` : ''}
-    <td class="bt-st">${stTxt}</td>
+    <td class="bt-st" id="bt-st-${i}">${stTxt}${btDupHtml(r)}</td>
     <td>${r.state === 'saved' ? '' : `<button class="btn btn-ghost btn-sm" title="Bỏ file này" onclick="btRemove(${i})" style="pointer-events:auto">✕</button>`}</td>
   </tr>`;
 }
@@ -2618,16 +2627,104 @@ function btEdit(el) {
   const r = bt.rows[+el.dataset.i];
   if (!r) return;
   r.d[el.dataset.k] = el.value;
+  if (['kyhieu', 'donvi', 'ngaynhan', 'ngayxong', 'sdt', 'hoten'].includes(el.dataset.k)) {
+    clearTimeout(bt.dupTimer);
+    bt.dupTimer = setTimeout(() => btCheckDup(), 600);
+  }
   if (['donvi', 'tinhchat', 'doituong'].includes(el.dataset.k)) {
     const ll = detectLuc(r.d.tinhchat, r.d.doituong, r.d.donvi);
     const o = el.closest('tr').querySelector('[data-k="lucluong"]');
     if (ll && o) { r.d.lucluong = ll; o.value = ll; }
   }
 }
+// ── KIỂM TRA TRÙNG ──
+// Trùng yêu cầu = cùng Số YC + cùng Đơn vị + cùng Ngày BĐ-KT (so với dữ liệu đã lưu
+// hoặc với dòng khác trong bảng). Các trường khác trùng (SĐT, Họ tên) chỉ báo để biết.
+function dupKeyLocal(d, tab) {
+  const so = (d.kyhieu || '').split(',')[0].split(/\s+ng[àa]y\b/i)[0].replace(/\s+/g, '').toUpperCase();
+  const dvm = fzNorm(d.donvi).match(/p([ac])0?(\d{1,2})(?!\d)/);
+  const dv = dvm ? 'p' + dvm[1] + dvm[2].padStart(2, '0') : fzNorm(d.donvi).replace(/congan|^ca/g, '');
+  const dts = ((tab === 'gs' ? (d.ngaynhan || '') + ' ' + (d.ngayxong || '') : (d.ngayxong || ''))
+    .match(/\d{1,2}\s*[\/.\-]\s*\d{1,2}\s*[\/.\-]\s*\d{2,4}/g) || [])
+    .map(x => x.split(/\s*[\/.\-]\s*/).map((v, k) => k === 2 ? (v.length === 2 ? '20' + v : v) : v.padStart(2, '0')).join('/'));
+  if (!so || !dv || !dts.length) return '';
+  return so + '|' + dv + '|' + dts.join(',');
+}
+function btDupHtml(r) {
+  if (r.state === 'saved' || r.state === 'skip') return '';
+  let h = '';
+  if (r.dup) h += '⛔ TRÙNG YÊU CẦU đã lưu<br>';
+  if (r.dupFields && r.dupFields.length)
+    h += '⚠️ Trùng: ' + esc(r.dupFields.join(', ')) +
+         (r.dupInfo ? '<br><small>với: ' + esc(r.dupInfo) + '</small>' : '') + '<br>';
+  if (r.dupRow) h += '⚠️ Trùng với dòng #' + r.dupRow + ' trong bảng';
+  return h ? `<div class="bt-dupmsg">${h}</div>` : '';
+}
+async function btCheckDup() {
+  const tab = bt.tab;
+  const list = bt.rows.filter(r => !['wait', 'reading', 'saved', 'skip', 'saving'].includes(r.state));
+  if (!list.length) return;
+  try {
+    const d = await POST('dup_check', {tab, rows: JSON.stringify(list.map(r => ({
+      kyhieu: r.d.kyhieu || '', donvi: r.d.donvi || '', ngaynhan: r.d.ngaynhan || '',
+      ngayxong: r.d.ngayxong || '', sdt: r.d.sdt || '', hoten: r.d.hoten || ''})))});
+    if (d.ok) list.forEach((r, k) => {
+      const x = d.data[k] || {};
+      r.dup = !!x.dup; r.dupFields = x.fields || [];
+      r.dupInfo = x.id ? `YC đã lưu: ${x.kyhieu || '(không ký hiệu)'} – ${x.hoten || ''}` : '';
+    });
+  } catch (e) {}
+  // trùng giữa các dòng trong cùng bảng
+  const seen = {};
+  bt.rows.forEach((r, i) => {
+    r.dupRow = 0;
+    if (['saved', 'skip'].includes(r.state)) return;
+    const key = dupKeyLocal(r.d, tab);
+    if (!key) return;
+    if (seen[key]) r.dupRow = seen[key]; else seen[key] = i + 1;
+  });
+  bt.rows.forEach((r, i) => {
+    const td = $('bt-st-' + i), tr = $('bt-row-' + i);
+    if (!td || !tr) return;
+    const fresh = document.createElement('table');
+    fresh.innerHTML = btRowHtml(r, i);
+    const ntr = fresh.querySelector('tr');
+    tr.className = ntr.className;
+    td.innerHTML = ntr.querySelector('#bt-st-' + i).innerHTML;
+  });
+  btStatus();
+}
+
+// Hộp hỏi khi lưu có yêu cầu trùng → trả về 'all' | 'skip' | null
+function btAskDup(n) {
+  return new Promise(res => {
+    const ov = document.createElement('div');
+    ov.className = 'ov show';
+    ov.style.zIndex = 99999;
+    ov.innerHTML = `<div class="modal" style="width:480px;max-width:95vw;">
+      <div class="mhdr" style="background:#c62828;color:#fff;"><h2>⚠️ Có ${n} yêu cầu trùng</h2></div>
+      <div class="mbody" style="padding:14px 16px;font-size:13px;line-height:1.5;">
+        ${n} yêu cầu trùng <b>Số YC + Đơn vị + Ngày BĐ-KT</b> với yêu cầu đã lưu (hoặc trùng nhau trong bảng).<br>
+        Anh/chị muốn lưu thế nào?</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid #e3e8f0;flex-wrap:wrap;">
+        <button class="btn btn-ghost btn-sm" data-v="">↩ Quay lại</button>
+        <button class="btn btn-sm" style="background:#2e7d32;color:#fff" data-v="skip">Bỏ ${n} YC trùng, lưu phần còn lại</button>
+        <button class="btn btn-blue btn-sm" data-v="all">Lưu tất cả (kể cả trùng)</button>
+      </div></div>`;
+    ov.addEventListener('click', e => {
+      const b = e.target.closest('button[data-v]');
+      if (!b) return;
+      ov.remove(); res(b.dataset.v || null);
+    });
+    document.body.appendChild(ov);
+  });
+}
+
 function btRemove(i) {
   if (bt.rows[i] && bt.rows[i].url) URL.revokeObjectURL(bt.rows[i].url);
   bt.rows.splice(i, 1);
   btRender();
+  btCheckDup();
 }
 function btOpenFile(i) {
   const r = bt.rows[i];
@@ -2697,6 +2794,7 @@ function btStartMulti(tab, file, multi) {
   bt = {tab, rows: btRowsFromMulti(file, multi, tab), busy:false, saving:false};
   btOpenOverlay(tab, `file "${file.name}" có ${multi.length} yêu cầu`);
   btRender();
+  btCheckDup();
 }
 
 async function btStart(tab, files) {
@@ -2721,6 +2819,7 @@ async function btStart(tab, files) {
   await Promise.all([worker(), worker()]);
   bt.busy = false;
   btStatus();
+  await btCheckDup();
 }
 
 async function btSave() {
@@ -2728,6 +2827,19 @@ async function btSave() {
   if (!todo.length) return;
   const empty = todo.filter(r => !(r.d.hoten || r.d.kyhieu || r.d.sdt));
   if (empty.length && !confirm(`${empty.length} dòng chưa có Họ tên / Ký hiệu / SĐT. Vẫn lưu?`)) return;
+  clearTimeout(bt.dupTimer);
+  await btCheckDup();
+  const dups = todo.filter(r => r.dup || r.dupRow);
+  if (dups.length) {
+    const ch = await btAskDup(dups.length);
+    if (!ch) return;
+    if (ch === 'skip') {
+      dups.forEach(r => { r.state = 'skip'; r.msg = 'Trùng yêu cầu → không lưu'; });
+      for (let k = todo.length - 1; k >= 0; k--) if (dups.includes(todo[k])) todo.splice(k, 1);
+      btRender();
+      if (!todo.length) { btStatus(); return; }
+    }
+  }
   bt.saving = true; btStatus();
   const tab = bt.tab;
   let okN = 0, errN = 0;
@@ -2736,6 +2848,7 @@ async function btSave() {
     r.state = 'saving'; btRenderRow(i);
     const data = {};
     BT_FIELDS.forEach(k => data[k] = (r.d[k] || '').trim());
+    data.nowarn = 1;
     try {
       let scanFile = r.file;
       if (r.part) {                     // yêu cầu tách từ file chung → lưu đúng phần trang của nó
@@ -2747,7 +2860,7 @@ async function btSave() {
       const d = await POST(tab + '_add', data, {scan: scanFile});
       if (d.ok) {
         r.state = 'saved'; okN++;
-        r.msg = (d.warns && d.warns.length) ? '⚠️ ' + d.warns.join(', ') : '';
+        r.msg = '';
       } else { r.state = 'saveerr'; r.msg = d.msg || 'Lỗi lưu'; errN++; }
     } catch (e) { r.state = 'saveerr'; r.msg = e.message; errN++; }
     btRenderRow(i);
@@ -2759,6 +2872,31 @@ async function btSave() {
   if (!errN && bt.rows.every(r => r.state === 'saved' || r.state === 'skip')) setTimeout(() => {
     if (!bt.saving && bt.rows.every(r => r.state === 'saved' || r.state === 'skip')) btClose();
   }, 1500);
+}
+
+// Đọc 1 file: báo đỏ nếu trùng với yêu cầu đã lưu
+async function ocrDupCheck(tab, d) {
+  const st = $(`${tab}-ocr-status`);
+  let box = $(`${tab}-ocr-dup`);
+  if (!box && st) {
+    box = document.createElement('div');
+    box.id = `${tab}-ocr-dup`; box.className = 'ocr-dup';
+    st.insertAdjacentElement('afterend', box);
+  }
+  if (!box) return;
+  box.style.display = 'none';
+  try {
+    const r = await POST('dup_check', {tab, rows: JSON.stringify([{kyhieu: d.kyhieu || '',
+      donvi: d.donvi || '', ngaynhan: d.ngaynhan || '', ngayxong: d.ngayxong || '',
+      sdt: d.sdt || '', hoten: d.hoten || ''}])});
+    const x = r.ok && r.data && r.data[0];
+    if (x && x.fields && x.fields.length) {
+      box.textContent = (x.dup ? '⛔ TRÙNG YÊU CẦU đã lưu (cùng Số YC, Đơn vị, Ngày BĐ-KT)\n' : '') +
+        '⚠️ Trùng: ' + x.fields.join(', ') +
+        `\nvới YC đã lưu: ${x.kyhieu || '(không ký hiệu)'} – ${x.hoten || ''}`;
+      box.style.display = 'block';
+    }
+  } catch (e) {}
 }
 
 function ocrSetStatus(tab, msg, type) {
@@ -2838,6 +2976,7 @@ async function ocrProcess(tab, file) {
     } else {
       ocrSetStatus(tab, '✅ Đọc file thành công! Kiểm tra thông tin và nhấn "Điền Vào Form"', 'ok');
     }
+    ocrDupCheck(tab, d);
 
     // Hiển thị các trường đã đọc được
     const fieldsEl = $(`${tab}-ocr-fields`);
