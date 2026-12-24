@@ -311,9 +311,14 @@ table tbody tr:hover td{background:#f5f8ff;}
 .badge-off{background:#f0f0f0;color:#888;padding:1px 7px;border-radius:4px;font-size:10px;font-weight:700;}
 
 /* ── SCROLLBAR ── */
-::-webkit-scrollbar{width:5px;height:5px;}
-::-webkit-scrollbar-track{background:#f0f4f8;}
-::-webkit-scrollbar-thumb{background:#c0cfe0;border-radius:3px;}
+/* Thanh cuộn to hơn, dễ nhìn và dễ kéo */
+::-webkit-scrollbar{width:14px;height:14px;}
+::-webkit-scrollbar-track{background:#e8eef6;border-radius:7px;}
+::-webkit-scrollbar-thumb{background:#8fa6c4;border-radius:7px;border:3px solid #e8eef6;min-height:40px;}
+::-webkit-scrollbar-thumb:hover{background:#5f7fa8;}
+::-webkit-scrollbar-thumb:active{background:#1558b0;}
+::-webkit-scrollbar-corner{background:#e8eef6;}
+html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
 
 /* ── LOADING ── */
 .ld{text-align:center;padding:30px;color:#8a9ab8;font-size:13px;}
@@ -1518,11 +1523,11 @@ function renderGsList(rows) {
     ${pagerHtml('gs', gsPage, totalPages)}
   <div class="twrap"><table>
   <thead><tr>
-    <th>#</th><th>Ký Hiệu</th><th>Họ Tên</th><th>SĐT Giám Sát</th>
+    <th>#</th><th>Sửa/Xóa</th><th>Ký Hiệu</th><th>Họ Tên</th><th>SĐT Giám Sát</th>
     <th>T.Chất</th><th>Lực Lượng</th><th>Đối Tượng</th><th>Mã CA</th>
     <th>Nội Dung VV</th><th>Ngày BĐ</th><th>Ngày KT</th>
     <th>Đơn Vị Y/C</th><th>LĐ/CB Phối Hợp</th><th>CB Thực Hiện</th>
-    <th>Kết Quả VB</th><th>Sửa/Xóa</th>
+    <th>Kết Quả VB</th>
   </tr></thead><tbody>`;
   pageRows.forEach((r,i0) => {
     const i = startIdx + i0;
@@ -1541,6 +1546,9 @@ function renderGsList(rows) {
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('gs',${r.id},false)">👁 Xem</button>`;
     h += `<tr class="${over?'row-over':''}">
       <td style="text-align:center;font-weight:700">${i+1}</td>
+      <td style="white-space:nowrap">
+        <div style="display:flex;gap:3px">${editDel}</div>
+      </td>
       <td style="white-space:nowrap;font-size:11px">${kyHieu}</td>
       <td style="min-width:120px"><strong>${esc(r.hoten)||'—'}</strong></td>
       <td style="font-size:11px;min-width:120px">${esc(r.sdtgiamsat)||'—'}</td>
@@ -1555,9 +1563,6 @@ function renderGsList(rows) {
       <td style="font-size:11px">${esc(r.doiphoihop)||'—'}</td>
       <td style="font-size:11px">${esc(r.canbo)||'—'}</td>
       <td>${kqBtn}</td>
-      <td style="white-space:nowrap">
-        <div style="display:flex;gap:3px;flex-wrap:wrap">${editDel}</div>
-      </td>
     </tr>`;
   });
   h += '</tbody></table></div>';
@@ -1699,11 +1704,11 @@ function renderXmList(rows) {
     ${pagerHtml('xm', xmPage, totalPages)}
   <div class="twrap"><table>
   <thead><tr>
-    <th>#</th><th>Ký Hiệu</th><th>Họ Tên</th><th>SĐT Xác Minh</th>
+    <th>#</th><th>Sửa/Xóa</th><th>Ký Hiệu</th><th>Họ Tên</th><th>SĐT Xác Minh</th>
     <th>T.Chất</th><th>Lực Lượng</th><th>Đối Tượng</th><th>Mã CA</th>
     <th>Nội Dung</th><th>Ngày Đến</th><th>Ngày BĐ-KT</th>
     <th>Đơn Vị Y/C</th><th>LĐ/CB Phối Hợp</th><th>Loại Yêu Cầu</th>
-    <th>Kết Quả VB</th><th>Sửa/Xóa</th>
+    <th>Kết Quả VB</th>
   </tr></thead><tbody>`;
   pageRows.forEach((r,i0) => {
     const i = startIdx + i0;
@@ -1721,6 +1726,9 @@ function renderXmList(rows) {
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('xm',${r.id},false)">👁 Xem</button>`;
     h += `<tr>
       <td style="text-align:center;font-weight:700">${i+1}</td>
+      <td style="white-space:nowrap">
+        <div style="display:flex;gap:3px">${editDel}</div>
+      </td>
       <td style="white-space:nowrap;font-size:11px">${kyHieu}</td>
       <td style="min-width:120px"><strong>${esc(r.hoten)||'—'}</strong></td>
       <td style="font-size:11px;min-width:120px">${esc(r.sdtxacminh)||'—'}</td>
@@ -1735,9 +1743,6 @@ function renderXmList(rows) {
       <td style="font-size:11px">${esc(r.doiphoihop||r.phoihop)||'—'}</td>
       <td style="font-size:11px">${esc(r.loaiyc)||'—'}</td>
       <td>${kqBtn}</td>
-      <td style="white-space:nowrap">
-        <div style="display:flex;gap:3px;flex-wrap:wrap">${editDel}</div>
-      </td>
     </tr>`;
   });
   h += '</tbody></table></div>';
