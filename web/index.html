@@ -935,7 +935,7 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
           <div class="frow"><label>Ngày KT / BĐ-KT</label><input type="text" id="e-ngayxong"></div>
           <div class="frow f2"><label>Đơn Vị</label><select id="e-donvi"><option value="">--</option></select></div>
           <div class="frow f2"><label>Phối Hợp</label><input type="text" id="e-phoihop"></div>
-          <div class="frow f2" id="e-row-canbo"><label>CB Thực Hiện <small style="color:#8a9ab8">(có thể để trống)</small></label><input type="text" id="e-canbo" placeholder="Tên cán bộ (không bắt buộc)"></div>
+          <div class="frow f2" id="e-row-canbo"><label>CB Thực Hiện <small style="color:#8a9ab8">(có thể để trống)</small></label><select id="e-canbo"><option value="">-- Chọn --</option></select></div>
           <div class="frow f2" id="e-row-loaiyc"><label>Loại Yêu Cầu</label><select id="e-loaiyc"><option value="">--</option><option>Định vị</option><option>CCDL</option><option>Định vị, CCDL</option></select></div>
           <div class="frow f2"><label>Ghi Chú</label><input type="text" id="e-ghichu"></div>
         </div>
@@ -2179,6 +2179,11 @@ async function openEdit(tab, id, goKQ) {
   ['loaidt','tinhchat','doituong','donvi','canbo'].forEach(k => fillSelect('e-'+k, (DM[t]&&DM[t][k])||[], false));
   // Restore selected values
   ['loaidt','tinhchat','doituong','donvi','canbo'].forEach(k => setVal('e-'+k, r[k]||''));
+  // CB thực hiện: chọn từ Danh mục / Cán bộ; tên cũ chưa có trong danh mục vẫn giữ để không mất
+  if (r.canbo && val('e-canbo') !== r.canbo) {
+    const o = document.createElement('option'); o.value = r.canbo; o.text = r.canbo;
+    $('e-canbo').appendChild(o); $('e-canbo').value = r.canbo;
+  }
 
   // Hiện/ẩn nút lưu tùy quyền
   $('e-savebtn').style.display = CANEDIT ? '' : 'none';
