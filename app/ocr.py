@@ -1165,11 +1165,55 @@ def clean_dots(v):
     return v.strip(" \t\n\r.,;:()")
 
 
+# Ký tự hay bị đọc nhầm khi gõ IN NGHIÊNG (mã loại đối tượng: CA, HN, ST, TX, TN, TT...)
+_DT_CODES = ["CA", "HN", "ST", "TX", "TN", "TT", "QLNV", "KTNV", "LQANQG"]
+_DT_CONF = {
+    "T": set("71IJLF|!†"), "X": set("YK×%*V"), "N": set("HWMИ"), "H": set("NMK#"),
+    "S": set("58$§"), "A": set("4R@Λ"), "C": set("(GOE€{"), "Q": set("O0D"),
+    "L": set("I1|"), "V": set("YU"), "K": set("XR"), "G": set("C6"),
+}
+
+
+def _dt_code(t):
+    """"7x", "Ty", "T×", "1N", "(A", "5T", "QLNY" → mã loại đối tượng đúng."""
+    tok = re.split(r"[\s,;:.\-–()/]+", _strip_vn(t or "").strip())
+    tok = [x for x in tok if x]
+    if not tok:
+        return ""
+    w = tok[0].upper()
+    if len(w) > 6 or (len(tok) > 1 and len(tok[1]) > 3 and not re.match(r"[A-Z]", tok[1])):
+        pass
+    best, bs, tie = "", 0.0, False
+    for c in _DT_CODES:
+        if len(c) != len(w):
+            continue
+        sc, miss = 0.0, 0
+        for a_, b_ in zip(w, c):
+            if a_ == b_:
+                sc += 1
+            elif a_ in _DT_CONF.get(b_, ()):
+                sc += 0.8
+            else:
+                miss += 1
+        if miss > (1 if len(c) >= 4 else 0):
+            continue
+        if sc > bs:
+            best, bs, tie = c, sc, False
+        elif sc == bs:
+            tie = True
+    need = 1.6 if len(best) == 2 else len(best) - 1.2
+    return best if best and not tie and bs >= need else ""
+
+
 def match_doituong(t):
     l = (t or "").lower()
     m = re.match(r"^\s*(ca|hn|st|tx|tt|tn|qlnv|ktnv|lqanqg)\b", l)
     if m and len(l.strip()) <= 8:
         return m.group(1).upper()
+    if len(l.strip()) <= 10:
+        c = _dt_code(t)
+        if c:
+            return c
     for k, vs in (("Chuyên án", ["chuyên án"]), ("Hiềm nghi", ["hiềm nghi"]),
                   ("Sưu tra", ["sưu tra"]), ("Truy nã", ["truy nã", "truy na"]),
                   ("Truy tìm", ["truy tìm", "truy tim"]),
