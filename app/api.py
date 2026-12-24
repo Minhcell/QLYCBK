@@ -76,7 +76,7 @@ def upload_file(field, subdir):
     d = os.path.join(PATHS["uploads"], subdir)
     os.makedirs(d, exist_ok=True)
     ext = os.path.splitext(f.filename)[1].lower().lstrip(".")
-    name = "%d_%d.%s" % (int(time.time()), random.randint(1000, 9999), ext)
+    name = "%d_%d%s.%s" % (int(time.time()), random.randint(1000, 9999), os.urandom(3).hex(), ext)
     f.save(os.path.join(d, name))
     return "uploads/%s/%s" % (subdir, name)
 

@@ -63,7 +63,7 @@ def handle(paths):
     del RUN_ERR[:]
     ext = os.path.splitext(f.filename)[1].lower().lstrip(".")
     tab = "xm" if (request.form.get("tab") or "") == "xm" else "gs"
-    uid = "%d_%d" % (int(time.time()), random.randint(1000, 9999))
+    uid = "%d_%d" % (int(time.time()), random.randint(100000000, 999999999))
     log = []
 
     # ── WORD (.doc / .docx) ───────────────────────────────
@@ -150,6 +150,8 @@ def handle(paths):
                              "của Tesseract để đọc đúng tiếng Việt."})
         return jsonify(d)
 
+    if isinstance(multi, dict) and multi.get("single"):
+        return _send(parse(multi["single"], tab), raw, log)
     if multi:
         return jsonify({"ok": True, "multi": multi, "debug": log, "raw_text": raw[:3000]})
     return _send(parse(raw, tab), raw, log)
@@ -192,6 +194,50 @@ def _cleanup_parts():
         pass
 
 
+# Ô ký cuối phiếu: công văn có 1–2 ô ký, phiếu yêu cầu có 3–5 ô ký (đơn vị, Cục...)
+_SIG_RE = re.compile(
+    r"(?<![A-Z])(?:PHO\s*)?(?:TRUONG\s*PHONG|GIAM\s*DOC|CUC\s*TRUONG|DOI\s*TRUONG|"
+    r"THU\s*TRUONG|TRUONG\s*CONG\s*AN|CHI\s*HUY\s*TRUONG|TRUONG\s*BAN|TRUONG\s*DON\s*VI|"
+    r"LANH\s*DAO(?:\s*[A-Z]+){0,4}|CAN\s*BO(?:\s*[A-Z]+){0,3}|NGUOI\s*(?:DE\s*NGHI|YEU\s*CAU|LAP)|"
+    r"PHE\s*DUYET|DUYET|XAC\s*NHAN(?:\s*[A-Z]+){0,3}|DON\s*VI\s*(?:YEU\s*CAU|THUC\s*HIEN|DE\s*NGHI))")
+
+
+def _sig_count(group_pages):
+    """Đếm số ô ký ở cuối phiếu (dòng chữ IN HOA ở nửa dưới trang cuối)."""
+    txt = group_pages[-1][1]
+    lines = [l for l in txt.split("\n") if l.strip()]
+    tail = lines[len(lines) * 2 // 5:]
+    n = 0
+    for ln in tail:
+        letters = [c for c in ln if c.isalpha()]
+        if len(letters) < 4 or sum(c.isupper() for c in letters) < 0.7 * len(letters):
+            continue
+        u = _strip_vn(ln).upper()
+        # "KT. TRƯỞNG PHÒNG" / "TM. ..." chỉ là dòng ủy quyền của cùng 1 ô ký → không đếm
+        u = re.sub(r"\b(?:KT|TM|TL|TUQ|Q)\s*[.:]\s*(?:[A-Z]+\s*){1,5}", " ", u)
+        n += len(_SIG_RE.findall(u))
+    return n
+
+
+def _group_kind(g):
+    """'cv' = công văn đề xuất (1–2 ô ký), 'yc' = phiếu yêu cầu (3–5 ô ký)."""
+    n = _sig_count(g)
+    t = _strip_vn("\n".join(x[1] for x in g)).lower()
+    has_req = bool(re.search(r"\bbk\s*4\s*[.,]\s*[123]|bien\s*phap\s*ktnv|loai\s*doi\s*tuong", t))
+    if n >= 3:
+        if not has_req and re.search(r"noi\s*nhan", t) and re.search(r"\bv\s*/\s*v\b|kinh\s*gui", t):
+            return "cv", n          # nhiều dòng chức danh nhưng đúng thể thức công văn
+        return "yc", n
+    if n in (1, 2) and not has_req:
+        return "cv", n
+    if n in (1, 2) and re.search(r"noi\s*nhan|\bv\s*/\s*v\b", t) and \
+            not re.search(r"\bbk\s*4\s*[.,]\s*[123]", t):
+        return "cv", n
+    if n == 0 and not has_req and re.search(r"noi\s*nhan|\bv\s*/\s*v\b|kinh\s*gui", t):
+        return "cv", n
+    return "yc", n
+
+
 def _split_requests(raw, tmp_in, uid, tab, log):
     pages = _split_pages(raw)
     if len(pages) < 2:
@@ -201,13 +247,46 @@ def _split_requests(raw, tmp_in, uid, tab, log):
         if not groups or _is_doc_start(txt):
             groups.append([])
         groups[-1].append((no, txt))
-    log.append("split: %d trang → %d yêu cầu" % (len(pages), len(groups)))
-    if len(groups) < 2:
-        return None
+    kinds = [_group_kind(g) for g in groups]
+    log.append("split: %d trang → %d văn bản %s" % (
+        len(pages), len(groups),
+        ", ".join("%s(trang %d, %d ô ký)" % (k, g[0][0], n) for (k, n), g in zip(kinds, groups))))
+    # Gắn công văn cho các yêu cầu: công văn đứng trước → đi kèm các yêu cầu sau nó
+    # (tới công văn kế tiếp); công văn ở cuối mà không có yêu cầu nào sau → kèm các yêu cầu trước.
+    reqs = []                     # (group yêu cầu, [trang công văn kèm])
+    cur_cv = []
+    pending = []                  # yêu cầu chưa có công văn (đứng trước công văn đầu tiên)
+    for (kind, _), g in zip(kinds, groups):
+        pg = [no for no, _ in g]
+        if kind == "cv":
+            if pending and not cur_cv:
+                pass
+            cur_cv = pg
+            continue
+        reqs.append([g, list(cur_cv)])
+        if not cur_cv:
+            pending.append(len(reqs) - 1)
+    # công văn chỉ đứng SAU các yêu cầu (không có công văn trước) → kèm cho các yêu cầu đó
+    if pending:
+        first_cv = None
+        for (kind, _), g in zip(kinds, groups):
+            if kind == "cv":
+                first_cv = [no for no, _ in g]
+                break
+        if first_cv:
+            for i in pending:
+                reqs[i][1] = first_cv
+    n_cv = sum(1 for k, _ in kinds if k == "cv")
+    if len(reqs) < 2:
+        if len(reqs) == 1 and n_cv:
+            # 1 công văn + 1 yêu cầu → đọc thông tin từ phiếu yêu cầu, lưu cả file
+            g = reqs[0][0]
+            return {"single": "".join("\n\n--- TRANG %d ---\n%s" % (no, t) for no, t in g)}
+        return None               # 1 yêu cầu → đọc như 1 file, lưu cả file
     _cleanup_parts()
     gs = find_gs()
     out = []
-    for k, g in enumerate(groups, 1):
+    for k, (g, cv) in enumerate(reqs, 1):
         a, b = g[0][0], g[-1][0]
         text = "".join("\n\n--- TRANG %d ---\n%s" % (no, t) for no, t in g)
         d = parse(text, tab)
@@ -215,14 +294,26 @@ def _split_requests(raw, tmp_in, uid, tab, log):
         if gs:
             name = "part_%s_%d.pdf" % (uid, k)
             dst = os.path.join(TMP, name)
-            rc, _ = _run([gs, "-dNOPAUSE", "-dBATCH", "-dQUIET", "-sDEVICE=pdfwrite",
-                          "-dFirstPage=%d" % a, "-dLastPage=%d" % b,
-                          "-sOutputFile=" + dst, tmp_in])
+            plist = []
+            for x in cv + [no for no, _ in g]:
+                if x not in plist:
+                    plist.append(x)
+            _run([gs, "-dNOPAUSE", "-dBATCH", "-dQUIET", "-sDEVICE=pdfwrite",
+                  "-sPageList=" + ",".join(str(x) for x in plist),
+                  "-sOutputFile=" + dst, tmp_in])
+            if not (os.path.isfile(dst) and os.path.getsize(dst) > 500) and not cv:
+                _run([gs, "-dNOPAUSE", "-dBATCH", "-dQUIET", "-sDEVICE=pdfwrite",
+                      "-dFirstPage=%d" % a, "-dLastPage=%d" % b,
+                      "-sOutputFile=" + dst, tmp_in])
             if os.path.isfile(dst) and os.path.getsize(dst) > 500:
                 part = name
         d["pages"] = ("%d" % a) if a == b else ("%d-%d" % (a, b))
+        if cv:
+            d["cv_pages"] = ("%d" % cv[0]) if len(cv) == 1 else ("%d-%d" % (cv[0], cv[-1]))
         d["part"] = part
         out.append(d)
+    if n_cv:
+        log.append("split: %d công văn kèm vào %d yêu cầu" % (n_cv, len(out)))
     return out
 
 
