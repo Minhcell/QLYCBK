@@ -2618,7 +2618,7 @@ function btStatus() {
   else if (bt.saving) msg = `⏳ Đang lưu... ${saved}/${n}`;
   else msg = `✅ Đã đọc xong ${n} yêu cầu. Kiểm tra, sửa thông tin rồi nhấn "Lưu tất cả".` +
              (saved ? ` (Đã lưu ${saved}/${n})` : '') +
-             (skipN ? ` ⛔ ${skipN} file chỉ có BK4.1 sẽ không thêm vào Xác minh.` : '');
+             (skipN ? ` ⛔ ${skipN} dòng không lưu (sai loại BK hoặc trùng).` : '');
   $('bt-status').textContent = msg;
   $('bt-save').disabled = bt.busy || bt.saving ||
     !bt.rows.some(r => r.state === 'ready' || r.state === 'saveerr' || r.state === 'error');
@@ -2757,9 +2757,9 @@ async function btReadOne(r) {
       return;
     }
     if (!d.ok) { r.state = 'error'; r.msg = d.msg || 'Không đọc được'; }
-    else if (bt.tab === 'xm' && d.chi_bk41) {
+    else if (d.bk_skip) {
       BT_FIELDS.forEach(k => { if (d[k]) r.d[k] = String(d[k]); });
-      r.state = 'skip'; r.msg = 'Chỉ có BK4.1 → không thêm vào Xác minh';
+      r.state = 'skip'; r.msg = d.bk_skip;
     }
     else {
       BT_FIELDS.forEach(k => { if (d[k]) r.d[k] = String(d[k]); });
@@ -2777,7 +2777,7 @@ function btRowsFromMulti(file, multi, tab) {
                label: `${file.name} — YC ${k + 1} (trang ${m.pages})`,
                partName: `${base}_YC${k + 1}_trang${m.pages}.pdf`};
     BT_FIELDS.forEach(f => { if (m[f]) r.d[f] = String(m[f]); });
-    if (tab === 'xm' && m.chi_bk41) { r.state = 'skip'; r.msg = 'Chỉ có BK4.1 → không thêm vào Xác minh'; }
+    if (m.bk_skip) { r.state = 'skip'; r.msg = m.bk_skip; }
     return r;
   });
 }
@@ -2958,6 +2958,10 @@ async function ocrProcess(tab, file) {
     }
     if (tab === 'xm' && d.chi_bk41) {
       ocrSetStatus(tab, '⛔ Phiếu chỉ có BK4.1 (giám sát), không có BK4.2/BK4.3 → không thêm vào tab Xác minh. Hãy thêm ở tab Giám sát.', 'err');
+      return;
+    }
+    if (tab === 'gs' && d.khong_bk41) {
+      ocrSetStatus(tab, '⛔ Phiếu không có BK4.1, chỉ có BK4.2/BK4.3 (xác minh) → không thêm vào tab Giám sát. Hãy thêm ở tab Xác minh.', 'err');
       return;
     }
 
@@ -3275,7 +3279,8 @@ async function impConfirm(tab) {
     }
     if (d.ok) {
       st.textContent = `✅ Hoàn tất! Đã nhập ${d.added} dòng mới, bỏ qua ${d.skipped} dòng trùng.` +
-        (d.bk41 ? ` Bỏ qua ${d.bk41} dòng chỉ có BK4.1 (không thêm vào Xác minh).` : '');
+        (d.bk41 ? ` Bỏ qua ${d.bk41} dòng chỉ có BK4.1 (không thêm vào Xác minh).` : '') +
+        (d.bkkhac ? ` Bỏ qua ${d.bkkhac} dòng chỉ có BK4.2/BK4.3 (không thêm vào Giám sát).` : '');
       st.className = 'ocr-status show ok';
       $(`${tab}-imp-btns`).style.display = 'none';
       $(`${tab}-imp-preview`).innerHTML = '';

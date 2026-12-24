@@ -1826,13 +1826,20 @@ def parse(raw, tab="gs"):
         # chỉ dùng dòng "Thời hạn" chung (nếu có)
         g = general_span(lines, bk_block)
         r["ngaynhan"], r["ngayxong"] = (g if g else ("", ""))
+    # BK có trong phiếu: có ngày → chỉ tính BK có ngày; không BK nào ghi ngày → BK được nêu tên
+    keys = set(bk) if bk else {m.group(1) for l in lines for m in re.finditer(BK_RE, l)}
+    if tab == "gs":
+        # Phiếu chỉ có BK4.2/BK4.3 (xác minh), không có BK4.1 → KHÔNG thêm vào tab Giám sát
+        r["khong_bk41"] = bool(keys) and "1" not in keys
+        if r["khong_bk41"]:
+            r["bk_skip"] = "Không có BK4.1 (chỉ BK4.2/4.3) → không thêm vào Giám sát"
     if tab == "xm":
-        # Loại yêu cầu: BK4.2 = Định vị, BK4.3 = CCDL. Có ngày → chỉ tính BK có ngày;
-        # phiếu không BK nào ghi ngày → tính BK được nêu tên.
-        keys = set(bk) if bk else {m.group(1) for l in lines for m in re.finditer(BK_RE, l)}
+        # Loại yêu cầu: BK4.2 = Định vị, BK4.3 = CCDL.
         r["loaiyc"] = ", ".join(t for k, t in (("2", "Định vị"), ("3", "CCDL")) if k in keys)
         # Phiếu chỉ có BK4.1 (giám sát), không có BK4.2/BK4.3 → KHÔNG thêm vào tab Xác minh
         r["chi_bk41"] = bool(keys) and not (keys & {"2", "3"})
+        if r["chi_bk41"]:
+            r["bk_skip"] = "Chỉ có BK4.1 → không thêm vào Xác minh"
         spans = [bk[k] for k in ("2", "3") if bk.get(k)]
         if spans:
             def _ts(x):

@@ -999,8 +999,14 @@ def a_gs_import():
     if not can_write():
         return err("Cần đăng nhập để nhập dữ liệu")
     rows = _take_import_rows()
-    added = skipped = 0
+    added = skipped = bkkhac = 0
     for r in rows:
+        # Dòng chỉ có BK4.2/BK4.3 (xác minh), không có BK4.1 → không thêm vào Giám sát
+        lyc_raw = ir.strip_vn(S(r.get("loaiyc")))
+        if lyc_raw and ir.norm_loaiyc(lyc_raw) and \
+           not re.search(r"4\s*[.,]\s*1|giam sat", lyc_raw):
+            bkkhac += 1
+            continue
         hoten = S(r.get("hoten")); sdt = S(r.get("sdt"))
         ngaynhan = date_to_ts(r.get("ngaynhan"))
         ngayxong = date_to_ts(r.get("ngayxong"))
@@ -1027,7 +1033,7 @@ def a_gs_import():
                S(r.get("phoihop")), S(r.get("canbo")), S(r.get("ghichu")),
                S(r.get("ngayyc")), S(r.get("namsinh"))))
         added += 1
-    return ok(added=added, skipped=skipped)
+    return ok(added=added, skipped=skipped, bkkhac=bkkhac)
 
 
 def a_xm_import():
