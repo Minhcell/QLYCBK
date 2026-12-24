@@ -194,63 +194,72 @@ def _cleanup_parts():
         pass
 
 
-# Ô ký cuối phiếu: công văn có 1–2 ô ký, phiếu yêu cầu có 3–5 ô ký (đơn vị, Cục...)
-_SIG_RE = re.compile(
-    r"(?<![A-Z])(?:PHO\s*)?(?:TRUONG\s*PHONG|GIAM\s*DOC|CUC\s*TRUONG|DOI\s*TRUONG|"
-    r"THU\s*TRUONG|TRUONG\s*CONG\s*AN|CHI\s*HUY\s*TRUONG|TRUONG\s*BAN|TRUONG\s*DON\s*VI|"
-    r"LANH\s*DAO(?:\s*[A-Z]+){0,4}|CAN\s*BO(?:\s*[A-Z]+){0,3}|NGUOI\s*(?:DE\s*NGHI|YEU\s*CAU|LAP)|"
-    r"PHE\s*DUYET|DUYET|XAC\s*NHAN(?:\s*[A-Z]+){0,3}|DON\s*VI\s*(?:YEU\s*CAU|THUC\s*HIEN|DE\s*NGHI))")
+# ── Phân biệt PHIẾU YÊU CẦU và CÔNG VĂN theo mục ký ở trang cuối ──
+#  Yêu cầu : ký "LÃNH ĐẠO PA06", "LÃNH ĐẠO CÔNG AN THÀNH PHỐ/TỈNH", "LÃNH ĐẠO CỤC A06"...
+#  Công văn: chỉ chữ ký đơn vị yêu cầu "TRƯỞNG PHÒNG", "KT. TRƯỞNG PHÒNG", "PHÓ TRƯỞNG PHÒNG"...
+_YC_SIG = re.compile(
+    r"LANH\s*DA[O0]\s*(?:PH[O0]NG\s*)?(?:P\s*A\s*[O0]?\s*6|A\s*[O0]?\s*6|CUC|C[O0]NG\s*AN|"
+    r"CA\s*(?:TP|TINH|THANH)|BO\s*CONG\s*AN|TONG\s*CUC)")
+_CV_SIG = re.compile(
+    r"(?<![A-Z])(?:K\s*\.?\s*T\s*[.:]?\s*)?(?:PH[O0]\s*)?(?:TRU[O0]NG\s*PH[O0]NG|GIAM\s*D[O0]C|"
+    r"TRU[O0]NG\s*C[O0]NG\s*AN|CHI\s*HUY\s*TRU[O0]NG|DOI\s*TRU[O0]NG|THU\s*TRU[O0]NG)")
 
 
-def _sig_count(group_pages):
-    """Đếm số ô ký ở cuối phiếu (dòng chữ IN HOA ở nửa dưới trang cuối)."""
-    txt = group_pages[-1][1]
+def _upper_lines(txt, tail_frac=0.35):
     lines = [l for l in txt.split("\n") if l.strip()]
-    tail = lines[len(lines) * 2 // 5:]
-    n = 0
-    for ln in tail:
+    out = []
+    for ln in lines[int(len(lines) * tail_frac):]:
         letters = [c for c in ln if c.isalpha()]
-        if len(letters) < 4 or sum(c.isupper() for c in letters) < 0.7 * len(letters):
-            continue
-        u = _strip_vn(ln).upper()
-        # "KT. TRƯỞNG PHÒNG" / "TM. ..." chỉ là dòng ủy quyền của cùng 1 ô ký → không đếm
-        u = re.sub(r"\b(?:KT|TM|TL|TUQ|Q)\s*[.:]\s*(?:[A-Z]+\s*){1,5}", " ", u)
-        n += len(_SIG_RE.findall(u))
-    return n
+        if len(letters) >= 4 and sum(c.isupper() for c in letters) >= 0.7 * len(letters):
+            out.append(_strip_vn(ln).upper())
+    return out
 
 
-def _group_kind(g):
-    """'cv' = công văn đề xuất (1–2 ô ký), 'yc' = phiếu yêu cầu (3–5 ô ký)."""
-    n = _sig_count(g)
+def _page_sig(txt):
+    """'yc' nếu trang có mục ký LÃNH ĐẠO PA06/CÔNG AN TP/CỤC A06; 'cv' nếu chỉ có
+    chữ ký trưởng/phó phòng (đơn vị yêu cầu); None nếu không có mục ký."""
+    ups = _upper_lines(txt)
+    if any(_YC_SIG.search(u) for u in ups):
+        return "yc"
+    if any(_CV_SIG.search(u) for u in ups):
+        return "cv"
+    return None
+
+
+def _group_kind(g, sigs):
+    """'yc' = phiếu yêu cầu, 'cv' = công văn đề xuất."""
+    if "yc" in sigs:
+        return "yc"
     t = _strip_vn("\n".join(x[1] for x in g)).lower()
     has_req = bool(re.search(r"\bbk\s*4\s*[.,]\s*[123]|bien\s*phap\s*ktnv|loai\s*doi\s*tuong", t))
-    if n >= 3:
-        if not has_req and re.search(r"noi\s*nhan", t) and re.search(r"\bv\s*/\s*v\b|kinh\s*gui", t):
-            return "cv", n          # nhiều dòng chức danh nhưng đúng thể thức công văn
-        return "yc", n
-    if n in (1, 2) and not has_req:
-        return "cv", n
-    if n in (1, 2) and re.search(r"noi\s*nhan|\bv\s*/\s*v\b", t) and \
-            not re.search(r"\bbk\s*4\s*[.,]\s*[123]", t):
-        return "cv", n
-    if n == 0 and not has_req and re.search(r"noi\s*nhan|\bv\s*/\s*v\b|kinh\s*gui", t):
-        return "cv", n
-    return "yc", n
+    if "cv" in sigs:
+        return "yc" if (has_req and not re.search(r"\bv\s*/\s*v\b|kinh\s*gui|noi\s*nhan", t)) else "cv"
+    if not has_req and re.search(r"noi\s*nhan|\bv\s*/\s*v\b|kinh\s*gui", t):
+        return "cv"
+    return "yc"
 
 
 def _split_requests(raw, tmp_in, uid, tab, log):
     pages = _split_pages(raw)
     if len(pages) < 2:
         return None
-    groups = []
+    # Văn bản mới bắt đầu khi: trang có quốc hiệu/số VB ở đầu, HOẶC trang trước đã có mục ký
+    # (trang cuối của văn bản trước).
+    groups, gsigs = [], []
+    prev_end = False
     for no, txt in pages:
-        if not groups or _is_doc_start(txt):
+        sg = _page_sig(txt)
+        if not groups or prev_end or _is_doc_start(txt):
             groups.append([])
+            gsigs.append([])
         groups[-1].append((no, txt))
-    kinds = [_group_kind(g) for g in groups]
+        if sg:
+            gsigs[-1].append(sg)
+        prev_end = bool(sg)
+    kinds = [(_group_kind(g, sg), 0) for g, sg in zip(groups, gsigs)]
     log.append("split: %d trang → %d văn bản %s" % (
         len(pages), len(groups),
-        ", ".join("%s(trang %d, %d ô ký)" % (k, g[0][0], n) for (k, n), g in zip(kinds, groups))))
+        ", ".join("%s(trang %d-%d)" % (k, g[0][0], g[-1][0]) for (k, _), g in zip(kinds, groups))))
     # Gắn công văn cho các yêu cầu: công văn đứng trước → đi kèm các yêu cầu sau nó
     # (tới công văn kế tiếp); công văn ở cuối mà không có yêu cầu nào sau → kèm các yêu cầu trước.
     reqs = []                     # (group yêu cầu, [trang công văn kèm])
@@ -294,10 +303,7 @@ def _split_requests(raw, tmp_in, uid, tab, log):
         if gs:
             name = "part_%s_%d.pdf" % (uid, k)
             dst = os.path.join(TMP, name)
-            plist = []
-            for x in cv + [no for no, _ in g]:
-                if x not in plist:
-                    plist.append(x)
+            plist = sorted(set(cv + [no for no, _ in g]))   # giữ thứ tự trang như file gốc
             _run([gs, "-dNOPAUSE", "-dBATCH", "-dQUIET", "-sDEVICE=pdfwrite",
                   "-sPageList=" + ",".join(str(x) for x in plist),
                   "-sOutputFile=" + dst, tmp_in])
