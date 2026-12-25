@@ -463,6 +463,14 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
 .split{position:relative;}
 .split > [id$="-delall-zone"]{position:relative;height:0;margin:0!important;z-index:6;}
 .split > [id$="-delall-zone"] .btn{position:absolute;right:14px;top:3px;padding:2px 8px!important;font-size:10.5px!important;}
+
+/* KẺ KHUNG Ô cho tất cả bảng kết quả (Giám sát, Xác minh, Thống kê, Báo cáo, Tài khoản, xem trước khi Add) */
+table thead th, table tbody td{border-right:1px solid #aebcd3;border-bottom:1px solid #aebcd3;}
+table thead th{border-bottom:2px solid #95a7c4;}
+table thead th:last-child, table tbody td:last-child{border-right:none;}
+.utbl, .bc-donvi-table{border:1px solid #aebcd3;}
+.utbl th, .utbl td, .bc-donvi-table th, .bc-donvi-table td{border:1px solid #aebcd3;}
+table[style*="border-collapse:collapse"] th, table[style*="border-collapse:collapse"] td{border:1px solid #aebcd3;}
 </style>
 </head>
 <body>
