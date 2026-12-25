@@ -1041,7 +1041,11 @@ def _hw_targets(lines, im=None):
                 if m:
                     return k, m
             return -1, None
-        ni, mn = _kw(r"ng[a-z]{0,2}y", 0)
+        # chỉ xét dòng ngày tháng thật: có "ngày" đứng riêng + "năm"/năm 4 số; bỏ dòng họ tên
+        if re.search(r"h[o0]\s*(?:va\s*)?ten", ltxt) or not re.search(r"(?<![a-z])n[a-z]?m(?![a-z])|(?:19|20)\d\d", ltxt):
+            ni, mn = -1, None
+        else:
+            ni, mn = _kw(r"(?<![a-z])ng[a-z]?y(?![a-z])", 0)
         ti, mt = _kw(r"th[a-z]{0,3}ng", ni) if ni >= 0 else (-1, None)
         if ni >= 0 and ti < 0:
             # chữ "tháng" bị số viết tay dính vào nên đọc sai ("váng", "thảng"…) → khớp gần đúng
@@ -1526,8 +1530,14 @@ def _ocr_with_italic(tess, png, base, lang, td_arg, env, log, tag):
          env=env)
     main = _read_tsv(base + ".tsv")
     _rm(base + ".tsv")
+    # dòng kém tin cậy + LUÔN đọc lại các dòng họ tên / năm sinh / số điện thoại
+    # (hay gõ in nghiêng, đọc sai mà Tesseract vẫn "tự tin")
+    _FLD = re.compile(r"[Hh][ọoỌO]\s*(?:và\s*)?[Tt][êeÊE]n|HỌ\s*(?:VÀ\s*)?TÊN|n[ăa]m\s*s[iíỉ]nh|"
+                      r"s[iíỉ]nh\s*ng[àa]y|\bSN\b|[Đđ]i[ệe]n\s*tho|S[ĐD]T|thu[êe]\s*bao|IM[EES]I", re.I)
     weak = [i for i, ws in enumerate(main)
-            if len("".join(w[0] for w in ws)) >= 3 and _line_conf(ws) < LOWCONF]
+            if len("".join(w[0] for w in ws)) >= 3 and
+            (_line_conf(ws) < LOWCONF or
+             (_line_conf(ws) < 93 and _FLD.search(" ".join(w[0] for w in ws))))]
     if not weak:
         log.append("%s italic_lines=0/0" % tag)
         return main
@@ -2165,6 +2175,38 @@ def find_vb_date(lines):
     return ""
 
 
+# Họ phổ biến: chữ IN HOA hay bị mất dấu ngã/huyền ("NGUYỄN" → "NGUYÊN") → sửa lại họ
+_SURNAME = {"NGUYEN": "Nguyễn", "TRAN": "Trần", "LE": "Lê", "PHAM": "Phạm", "HOANG": "Hoàng",
+            "HUYNH": "Huỳnh", "PHAN": "Phan", "VU": "Vũ", "VO": "Võ", "DANG": "Đặng", "BUI": "Bùi",
+            "DO": "Đỗ", "HO": "Hồ", "NGO": "Ngô", "DUONG": "Dương", "LY": "Lý", "TRUONG": "Trương",
+            "DINH": "Đinh", "LAM": "Lâm", "TRINH": "Trịnh", "DOAN": "Đoàn", "LUONG": "Lương",
+            "HA": "Hà", "TO": "Tô", "LUU": "Lưu", "CHAU": "Châu", "THAI": "Thái", "QUACH": "Quách",
+            "TONG": "Tống", "VUONG": "Vương", "TA": "Tạ", "CAO": "Cao", "MAI": "Mai", "TRIEU": "Triệu",
+            "HUA": "Hứa", "KIEU": "Kiều", "LAI": "Lại", "NONG": "Nông", "THACH": "Thạch", "DAO": "Đào"}
+_SURNAME_OK = set(_SURNAME.values()) | {"La", "Lã", "Lò", "Đàm", "Mạc", "Âu", "Ninh", "Bạch",
+                                         "Giang", "Khúc", "Kim", "Đồng", "Phùng", "Tăng", "Văn",
+                                         "Hầu", "Doãn", "Diệp", "Lục", "Mã", "Từ", "Ông", "Thân", "Hàn"}
+
+
+def _fix_surname(name):
+    t = (name or "").strip()
+    if not t:
+        return t
+    parts = t.split()
+    first = parts[0]
+    cap = first[:1].upper() + first[1:].lower()
+    if cap in _SURNAME_OK:
+        if first.isupper() and len(parts) > 1 and all(p.isupper() for p in parts):
+            return t
+        return t
+    key = _strip_vn(first).upper()
+    if key in _SURNAME:
+        fixed = _SURNAME[key]
+        parts[0] = fixed.upper() if first.isupper() else fixed
+        return " ".join(parts)
+    return t
+
+
 def norm_d(d):
     d = str(d).strip().replace("-", "/").replace(".", "/")
     p = d.split("/")
@@ -2506,6 +2548,7 @@ def parse(raw, tab="gs"):
     id_ten, id_ns = parse_identity(lines)
     if id_ten and not r["hoten"]:
         r["hoten"] = id_ten
+    r["hoten"] = _fix_surname(r.get("hoten", ""))
     r["namsinh"] = id_ns or find_namsinh(lines)
     if not r["namsinh"] and i_ht >= 0:
         # dự phòng: năm đứng riêng trong dòng họ tên / 2 dòng sau

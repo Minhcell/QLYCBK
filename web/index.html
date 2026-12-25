@@ -437,6 +437,9 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
 .list-zone table tbody td,.list-zone table thead th{padding-left:5px;padding-right:5px;}
 .list-zone table tbody td[style*="min-width:120px"]{min-width:0!important;}
 .list-zone .han-ok small{display:none;}
+/* Cột Nội dung: xuống hàng gọn trong bề rộng cột, xem đủ nội dung không cần cuộn ngang */
+.list-zone table tbody td.nd-cell{white-space:normal;min-width:220px;max-width:380px;
+  word-break:break-word;overflow-wrap:anywhere;line-height:1.35;vertical-align:top;}
 .list-zone table tbody tr:nth-child(even) td{background:#fafcff;}
 .list-zone table tbody tr:hover td{background:#eef4ff;}
 .list-zone table tbody td div{flex-wrap:nowrap!important;}
@@ -930,7 +933,7 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
           <div class="frow f2"><label>Đối Tượng</label><select id="e-doituong"><option value="">--</option></select></div>
           <div class="frow f2"><label>SĐT</label><input type="text" id="e-sdt"></div>
           <div class="frow f2"><label>Số CA / Mã CA</label><input type="text" id="e-soca"></div>
-          <div class="frow f4"><label>Nội Dung</label><textarea id="e-noidung" rows="2"></textarea></div>
+          <div class="frow f4"><label>Nội Dung</label><textarea id="e-noidung" rows="2" oninput="autoGrow(this)" style="resize:vertical;overflow:hidden"></textarea></div>
           <div class="frow"><label>Ngày BĐ / Đến</label><input type="text" id="e-ngaynhan" placeholder="dd/mm/yyyy"></div>
           <div class="frow"><label>Ngày KT / BĐ-KT</label><input type="text" id="e-ngayxong"></div>
           <div class="frow f2"><label>Đơn Vị</label><select id="e-donvi"><option value="">--</option></select></div>
@@ -1556,7 +1559,7 @@ function renderGsList(rows) {
       <td>${llBadge}</td>
       <td>${badge(r.doituong)}</td>
       <td style="font-size:11px">${esc(r.soca)||'—'}</td>
-      <td style="max-width:150px;font-size:11px" title="${esc(r.noidung)}">${esc(r.noidung)||'—'}</td>
+      <td class="nd-cell" style="font-size:11px">${esc(r.noidung)||'—'}</td>
       <td style="white-space:nowrap;font-size:11px">${r.ngaynhan_f||'—'}</td>
       <td style="white-space:nowrap">${hanHtml(r.ngayxong)}</td>
       <td>${esc(r.donvi)||'—'}</td>
@@ -1736,7 +1739,7 @@ function renderXmList(rows) {
       <td>${llBadge}</td>
       <td>${badge(r.doituong)}</td>
       <td style="font-size:11px">${esc(r.soca)||'—'}</td>
-      <td style="max-width:150px;font-size:11px" title="${esc(r.noidung)}">${esc(r.noidung)||'—'}</td>
+      <td class="nd-cell" style="font-size:11px">${esc(r.noidung)||'—'}</td>
       <td style="white-space:nowrap;font-size:11px">${r.ngaynhan_f||'—'}</td>
       <td style="font-size:11px">${esc(r.ngayxong)||'—'}</td>
       <td>${esc(r.donvi)||'—'}</td>
@@ -2173,6 +2176,7 @@ async function openEdit(tab, id, goKQ) {
   $('e-scan-cur').textContent = r.scan_file ? '📎 Hiện tại: ' + r.scan_file : '';
   EDIT_SCAN = r.scan_file || '';
   editZoomApply();
+  setTimeout(() => autoGrow($('e-noidung')), 30);
 
   // Sync select options trong modal
   const t = isGs ? 'gs' : 'xm';
@@ -2206,6 +2210,14 @@ function editTab(t) {
   });
 }
 
+// Ô nội dung tự cao theo chữ (xuống hàng vừa khung, không phải cuộn)
+function autoGrow(el) {
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = Math.min(Math.max(el.scrollHeight + 2, 48), window.innerHeight * 0.6) + 'px';
+  el.style.overflowY = el.scrollHeight > window.innerHeight * 0.6 ? 'auto' : 'hidden';
+}
+
 // ── Phóng to / thu nhỏ khung Sửa (nhớ lựa chọn) ──
 let EDIT_SCAN = '';
 function editZoomApply() {
@@ -2229,6 +2241,7 @@ function editZoom() {
   const big = !$('edit-modal').classList.contains('big');
   try { localStorage.setItem('qlyc_edit_big', big ? '1' : '0'); } catch (e) {}
   editZoomApply();
+  setTimeout(() => autoGrow($('e-noidung')), 30);
 }
 
 async function editSave() {
