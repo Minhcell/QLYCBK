@@ -1555,7 +1555,7 @@ function renderGsList(rows) {
       [${r.so_kq} VB / ${r.tong_trang} tr]</a>`;
     const editDel = CANEDIT
       ? `<button class="btn btn-ora btn-xs" onclick="openEdit('gs',${r.id},false)" title="Sửa">✏️</button>` +
-        (ROLE === 'admin' ? `<button class="btn btn-red btn-xs" onclick="gsDel(${r.id})" title="Xóa (chỉ Admin)">🗑</button>` : '')
+        (CANEDIT ? `<button class="btn btn-red btn-xs" onclick="gsDel(${r.id})" title="Xóa (cần mật khẩu Admin)">🗑</button>` : '')
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('gs',${r.id},false)">👁 Xem</button>`;
     h += `<tr class="${over?'row-over':''}">
       <td style="text-align:center;font-weight:700">${i+1}</td>
@@ -1629,7 +1629,7 @@ function askDelPw(title, note) {
       <div class="mhdr" style="background:#c62828;color:#fff;"><h2>🔒 ${esc(title)}</h2></div>
       <div class="mbody" style="padding:14px 16px;font-size:13px;line-height:1.5;">
         ${note ? `<div style="margin-bottom:8px">${note}</div>` : ''}
-        <label style="font-weight:600">Nhập mật khẩu xóa (mật khẩu đăng nhập Admin):</label>
+        <label style="font-weight:600">Nhập mật khẩu Admin để xóa:</label>
         <input type="password" id="delpw-in" autocomplete="current-password"
           style="width:100%;margin-top:6px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px">
       </div>
@@ -1653,10 +1653,10 @@ function askDelPw(title, note) {
 }
 
 async function gsDel(id) {
-  if (ROLE !== 'admin') { alert('Chỉ tài khoản Admin mới được xóa yêu cầu'); return; }
+  if (!CANEDIT) { alert('Không có quyền xóa'); return; }
   const pw = await askDelPw('Xóa yêu cầu giám sát', 'Bản ghi và file đính kèm sẽ bị xóa, <b>không thể hoàn tác</b>.');
   if (pw === null) return;
-  if (!pw) { alert('Chưa nhập mật khẩu xóa'); return; }
+  if (!pw) { alert('Chưa nhập mật khẩu Admin'); return; }
   const d = await POST('gs_del', {id, delpw: pw}, {});
   if (d.ok) { gsLoadList(); showToast('🗑 Đã xóa yêu cầu', 'ok', 2500); } else alert(d.msg);
 }
@@ -1770,7 +1770,7 @@ function renderXmList(rows) {
       [${r.so_kq} VB / ${r.tong_trang} tr]</a>`;
     const editDel = CANEDIT
       ? `<button class="btn btn-ora btn-xs" onclick="openEdit('xm',${r.id},false)" title="Sửa">✏️</button>` +
-        (ROLE === 'admin' ? `<button class="btn btn-red btn-xs" onclick="xmDel(${r.id})" title="Xóa (chỉ Admin)">🗑</button>` : '')
+        (CANEDIT ? `<button class="btn btn-red btn-xs" onclick="xmDel(${r.id})" title="Xóa (cần mật khẩu Admin)">🗑</button>` : '')
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('xm',${r.id},false)">👁 Xem</button>`;
     h += `<tr>
       <td style="text-align:center;font-weight:700">${i+1}</td>
@@ -1798,10 +1798,10 @@ function renderXmList(rows) {
 }
 
 async function xmDel(id) {
-  if (ROLE !== 'admin') { alert('Chỉ tài khoản Admin mới được xóa yêu cầu'); return; }
+  if (!CANEDIT) { alert('Không có quyền xóa'); return; }
   const pw = await askDelPw('Xóa yêu cầu xác minh', 'Bản ghi và file đính kèm sẽ bị xóa, <b>không thể hoàn tác</b>.');
   if (pw === null) return;
-  if (!pw) { alert('Chưa nhập mật khẩu xóa'); return; }
+  if (!pw) { alert('Chưa nhập mật khẩu Admin'); return; }
   const d = await POST('xm_del', {id, delpw: pw}, {});
   if (d.ok) { xmLoadList(); showToast('🗑 Đã xóa yêu cầu', 'ok', 2500); } else alert(d.msg);
 }
@@ -2161,7 +2161,7 @@ function renderTK(d, tab) {
       [${r.so_kq} VB / ${r.tong_trang} tr]</a>`;
     const editDel = CANEDIT
       ? `<button class="btn btn-ora btn-xs" onclick="openEdit('${tab}',${r.id},false)" title="Sửa">✏️</button>` +
-        (ROLE === 'admin' ? `<button class="btn btn-red btn-xs" onclick="${tab}Del(${r.id})" title="Xóa (chỉ Admin)">🗑</button>` : '')
+        (CANEDIT ? `<button class="btn btn-red btn-xs" onclick="${tab}Del(${r.id})" title="Xóa (cần mật khẩu Admin)">🗑</button>` : '')
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('${tab}',${r.id},false)">👁 Xem</button>`;
     const sdt = isGs ? r.sdtgiamsat : r.sdtxacminh;
     h += `<tr class="${over?'row-over':''}">

@@ -643,21 +643,24 @@ def a_gs_edit():
     return ok(msg="Cập nhật thành công")
 
 
-def _del_guard():
-    """Xóa yêu cầu: chỉ Admin, và phải nhập đúng mật khẩu (mật khẩu đăng nhập của Admin)."""
-    if not is_admin():
-        return "Chỉ tài khoản Admin mới được xóa yêu cầu"
+def _del_guard(allow_user=False):
+    """Xóa yêu cầu phải nhập đúng MẬT KHẨU ADMIN.
+    - Tài khoản Admin: nhập mật khẩu của mình (hoặc của Admin khác).
+    - Tài khoản phụ (khi allow_user=True, tức xóa từng yêu cầu): phải nhập mật khẩu của 1 Admin.
+    - Xóa tất cả: chỉ Admin."""
+    if not is_admin() and not (allow_user and can_edit()):
+        return "Chỉ tài khoản Admin mới được xóa" if not allow_user else "Không có quyền xóa"
     pw = request.form.get("delpw") or ""
     if not pw:
-        return "Chưa nhập mật khẩu xóa"
-    row = db.q1("SELECT password FROM users WHERE id=?", (session.get("uid"),))
-    if not row or not (db.pwcheck(row["password"], pw) or db.pwcheck(row["password"], pw.strip())):
-        return "Mật khẩu xóa không đúng"
-    return None
+        return "Chưa nhập mật khẩu Admin"
+    for row in db.q("SELECT password FROM users WHERE role='admin'"):
+        if db.pwcheck(row["password"], pw) or db.pwcheck(row["password"], pw.strip()):
+            return None
+    return "Mật khẩu Admin không đúng"
 
 
 def a_gs_del():
-    e = _del_guard()
+    e = _del_guard(allow_user=True)
     if e:
         return err(e)
     rid = I(request.form.get("id"))
@@ -841,7 +844,7 @@ def a_xm_edit():
 
 
 def a_xm_del():
-    e = _del_guard()
+    e = _del_guard(allow_user=True)
     if e:
         return err(e)
     rid = I(request.form.get("id"))
