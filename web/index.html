@@ -1547,8 +1547,8 @@ function renderGsList(rows) {
       style="color:${r.so_kq>0?'#156b40':'#8a9ab8'};font-weight:700;font-size:11px">
       [${r.so_kq} VB / ${r.tong_trang} tr]</a>`;
     const editDel = CANEDIT
-      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('gs',${r.id},false)" title="Sửa">✏️</button>
-         <button class="btn btn-red btn-xs" onclick="gsDel(${r.id})" title="Xóa">🗑</button>`
+      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('gs',${r.id},false)" title="Sửa">✏️</button>` +
+        (ROLE === 'admin' ? `<button class="btn btn-red btn-xs" onclick="gsDel(${r.id})" title="Xóa (chỉ Admin)">🗑</button>` : '')
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('gs',${r.id},false)">👁 Xem</button>`;
     h += `<tr class="${over?'row-over':''}">
       <td style="text-align:center;font-weight:700">${i+1}</td>
@@ -1612,11 +1612,46 @@ function goPage(tab, page) {
   if (el && el.scrollIntoView) el.scrollIntoView({behavior:'smooth', block:'start'});
 }
 
+// Hộp nhập mật khẩu xóa (mật khẩu đăng nhập của Admin) → trả về mật khẩu hoặc null
+function askDelPw(title, note) {
+  return new Promise(res => {
+    const ov = document.createElement('div');
+    ov.className = 'ov show';
+    ov.style.zIndex = 99999;
+    ov.innerHTML = `<div class="modal" style="width:420px;max-width:95vw;">
+      <div class="mhdr" style="background:#c62828;color:#fff;"><h2>🔒 ${esc(title)}</h2></div>
+      <div class="mbody" style="padding:14px 16px;font-size:13px;line-height:1.5;">
+        ${note ? `<div style="margin-bottom:8px">${note}</div>` : ''}
+        <label style="font-weight:600">Nhập mật khẩu xóa (mật khẩu đăng nhập Admin):</label>
+        <input type="password" id="delpw-in" autocomplete="current-password"
+          style="width:100%;margin-top:6px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px">
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid #e3e8f0;">
+        <button class="btn btn-ghost btn-sm" data-v="0">Hủy</button>
+        <button class="btn btn-red btn-sm" data-v="1">🗑 Xóa</button>
+      </div></div>`;
+    const done = v => { ov.remove(); res(v); };
+    ov.addEventListener('click', e => {
+      const b = e.target.closest('button[data-v]');
+      if (!b) return;
+      done(b.dataset.v === '1' ? ($('delpw-in').value || '') : null);
+    });
+    ov.addEventListener('keydown', e => {
+      if (e.key === 'Enter') done($('delpw-in').value || '');
+      if (e.key === 'Escape') done(null);
+    });
+    document.body.appendChild(ov);
+    setTimeout(() => $('delpw-in').focus(), 50);
+  });
+}
+
 async function gsDel(id) {
-  if (!CANEDIT) { alert('Không có quyền xóa'); return; }
-  if (!confirm('Xóa bản ghi này? Không thể hoàn tác!')) return;
-  const d = await POST('gs_del', {id}, {});
-  if (d.ok) gsLoadList(); else alert(d.msg);
+  if (ROLE !== 'admin') { alert('Chỉ tài khoản Admin mới được xóa yêu cầu'); return; }
+  const pw = await askDelPw('Xóa yêu cầu giám sát', 'Bản ghi và file đính kèm sẽ bị xóa, <b>không thể hoàn tác</b>.');
+  if (pw === null) return;
+  if (!pw) { alert('Chưa nhập mật khẩu xóa'); return; }
+  const d = await POST('gs_del', {id, delpw: pw}, {});
+  if (d.ok) { gsLoadList(); showToast('🗑 Đã xóa yêu cầu', 'ok', 2500); } else alert(d.msg);
 }
 
 // ─────────────────────────────────────────────────
@@ -1727,8 +1762,8 @@ function renderXmList(rows) {
       style="color:${r.so_kq>0?'#156b40':'#8a9ab8'};font-weight:700;font-size:11px">
       [${r.so_kq} VB / ${r.tong_trang} tr]</a>`;
     const editDel = CANEDIT
-      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('xm',${r.id},false)" title="Sửa">✏️</button>
-         <button class="btn btn-red btn-xs" onclick="xmDel(${r.id})" title="Xóa">🗑</button>`
+      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('xm',${r.id},false)" title="Sửa">✏️</button>` +
+        (ROLE === 'admin' ? `<button class="btn btn-red btn-xs" onclick="xmDel(${r.id})" title="Xóa (chỉ Admin)">🗑</button>` : '')
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('xm',${r.id},false)">👁 Xem</button>`;
     h += `<tr>
       <td style="text-align:center;font-weight:700">${i+1}</td>
@@ -1756,10 +1791,12 @@ function renderXmList(rows) {
 }
 
 async function xmDel(id) {
-  if (!CANEDIT) { alert('Không có quyền xóa'); return; }
-  if (!confirm('Xóa bản ghi này?')) return;
-  const d = await POST('xm_del', {id}, {});
-  if (d.ok) xmLoadList(); else alert(d.msg);
+  if (ROLE !== 'admin') { alert('Chỉ tài khoản Admin mới được xóa yêu cầu'); return; }
+  const pw = await askDelPw('Xóa yêu cầu xác minh', 'Bản ghi và file đính kèm sẽ bị xóa, <b>không thể hoàn tác</b>.');
+  if (pw === null) return;
+  if (!pw) { alert('Chưa nhập mật khẩu xóa'); return; }
+  const d = await POST('xm_del', {id, delpw: pw}, {});
+  if (d.ok) { xmLoadList(); showToast('🗑 Đã xóa yêu cầu', 'ok', 2500); } else alert(d.msg);
 }
 
 async function xmSearch() {
@@ -2116,8 +2153,8 @@ function renderTK(d, tab) {
       style="color:${r.so_kq>0?'#156b40':'#8a9ab8'};font-weight:700;font-size:11px">
       [${r.so_kq} VB / ${r.tong_trang} tr]</a>`;
     const editDel = CANEDIT
-      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('${tab}',${r.id},false)" title="Sửa">✏️</button>
-         <button class="btn btn-red btn-xs" onclick="${tab}Del(${r.id})" title="Xóa">🗑</button>`
+      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('${tab}',${r.id},false)" title="Sửa">✏️</button>` +
+        (ROLE === 'admin' ? `<button class="btn btn-red btn-xs" onclick="${tab}Del(${r.id})" title="Xóa (chỉ Admin)">🗑</button>` : '')
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('${tab}',${r.id},false)">👁 Xem</button>`;
     const sdt = isGs ? r.sdtgiamsat : r.sdtxacminh;
     h += `<tr class="${over?'row-over':''}">
@@ -3401,20 +3438,16 @@ async function delAllRequests(tab) {
     + `KHÔNG THỂ khôi phục.\n\n`
     + `Bạn có chắc chắn muốn tiếp tục?`)) return;
 
-  const nhap = prompt(
-      `Xác nhận lần cuối.\n\n`
-    + `Để xóa toàn bộ yêu cầu ${ten}, hãy gõ chính xác dòng chữ:\n\n`
-    + `XOA TAT CA`);
-  if (nhap === null) return;
-  if (nhap.trim().toUpperCase() !== 'XOA TAT CA') {
-    alert('Chuỗi xác nhận không đúng. Đã hủy thao tác xóa.');
-    return;
-  }
+  const pw = await askDelPw(`Xóa TẤT CẢ yêu cầu ${ten}`,
+    `Toàn bộ <b>${soLuong}</b> yêu cầu ${ten} và file đính kèm sẽ bị xóa <b>vĩnh viễn</b>.`);
+  if (pw === null) return;
+  if (!pw) { alert('Chưa nhập mật khẩu xóa. Đã hủy thao tác xóa.'); return; }
 
   showToast('⏳ Đang xóa toàn bộ dữ liệu...', 'warn', 10000);
   const fd = new FormData();
   fd.append('action', tab + '_del_all');
   fd.append('confirm', 'XOA TAT CA');
+  fd.append('delpw', pw);
   try {
     const res = await fetch('api.php', {method:'POST', body:fd});
     const txt = await res.text();

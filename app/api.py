@@ -643,9 +643,23 @@ def a_gs_edit():
     return ok(msg="Cập nhật thành công")
 
 
+def _del_guard():
+    """Xóa yêu cầu: chỉ Admin, và phải nhập đúng mật khẩu (mật khẩu đăng nhập của Admin)."""
+    if not is_admin():
+        return "Chỉ tài khoản Admin mới được xóa yêu cầu"
+    pw = request.form.get("delpw") or ""
+    if not pw:
+        return "Chưa nhập mật khẩu xóa"
+    row = db.q1("SELECT password FROM users WHERE id=?", (session.get("uid"),))
+    if not row or not (db.pwcheck(row["password"], pw) or db.pwcheck(row["password"], pw.strip())):
+        return "Mật khẩu xóa không đúng"
+    return None
+
+
 def a_gs_del():
-    if not can_edit():
-        return err("Không có quyền xóa")
+    e = _del_guard()
+    if e:
+        return err(e)
     rid = I(request.form.get("id"))
     row = db.q1("SELECT scan_file FROM giamsat WHERE id=?", (rid,))
     if row:
@@ -661,6 +675,9 @@ def a_gs_del_all():
         return err("Chỉ tài khoản Admin mới được xóa tất cả")
     if S(request.form.get("confirm")) != "XOA TAT CA":
         return err("Chưa xác nhận đúng")
+    e = _del_guard()
+    if e:
+        return err(e)
     cnt = db.q1("SELECT COUNT(*) c FROM giamsat")["c"]
     for r in db.q("SELECT scan_file FROM giamsat WHERE scan_file<>''"):
         delete_file(r["scan_file"])
@@ -824,8 +841,9 @@ def a_xm_edit():
 
 
 def a_xm_del():
-    if not can_edit():
-        return err("Không có quyền xóa")
+    e = _del_guard()
+    if e:
+        return err(e)
     rid = I(request.form.get("id"))
     row = db.q1("SELECT scan_file FROM xacminh WHERE id=?", (rid,))
     if row:
@@ -841,6 +859,9 @@ def a_xm_del_all():
         return err("Chỉ tài khoản Admin mới được xóa tất cả")
     if S(request.form.get("confirm")) != "XOA TAT CA":
         return err("Chưa xác nhận đúng")
+    e = _del_guard()
+    if e:
+        return err(e)
     cnt = db.q1("SELECT COUNT(*) c FROM xacminh")["c"]
     for r in db.q("SELECT scan_file FROM xacminh WHERE scan_file<>''"):
         delete_file(r["scan_file"])

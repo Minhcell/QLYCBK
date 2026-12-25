@@ -1021,7 +1021,7 @@ def _hw_targets(lines, im=None):
                    (len(t) <= 3 or re.match(r"^s[o0][:.]", t))), -1)
         if si >= 0 and si < 4:
             sl = next((k for k in range(si, len(ws))
-                       if re.search(r"/\s*[A-Za-zĐđ][A-Za-zĐđ0-9\-]{1,}", ws[k][0])), -1)
+                       if re.search(r"/\s*[A-Za-zĐđ]?[A-ZĐ][A-ZĐ0-9\-]", ws[k][0])), -1)
             if sl >= 0:
                 t0 = T[si]
                 x0 = _xcut(ws[si], 3) if si == sl or re.match(r"^s[o0][:.]\S", t0) else ws[si][1] + ws[si][3]
@@ -1075,11 +1075,28 @@ def _hw_targets(lines, im=None):
                 wa, wb = ws[a_], ws[b_]
                 x0 = _xcut(wa, ma.end())
                 x1 = _xcut(wb, mb.start()) if a_ != b_ else _xcut(wb, mb.start())
-                # "tháng" đọc sai vì số viết tay dính vào: ước lượng bề rộng chữ "tháng" đánh máy
-                cw_ = max(8, int(ws[ni][3] / max(1, len(ws[ni][0])))) if ni >= 0 else lh // 2
-                if kind == "dd" and getattr(mb, "fuzzy", False) and wb[3] > 6.2 * cw_:
-                    est = wb[1] + wb[3] - int(4.4 * cw_)
-                    g_ = _gap_cut(im, wb[1] + cw_, wb[1] + wb[3] - int(3.6 * cw_), wb[2], wb[2] + wb[4])
+                # bề rộng 1 ký tự đánh máy (lấy trung vị các chữ đọc rõ trên dòng)
+                _cws = sorted(w[3] / max(1, len(w[0])) for w in ws if w[5] >= 88 and len(w[0]) >= 3)
+                cw_ = max(8, int(_cws[len(_cws) // 2])) if _cws else \
+                    (max(8, int(ws[ni][3] / max(1, len(ws[ni][0])))) if ni >= 0 else lh // 2)
+                # số viết tay hay dính vào ô chữ "ngày"/"tháng" làm ô chữ rộng ra:
+                # tính lại mép theo bề rộng chữ đánh máy
+                if ma.start() == 0 and a_ != b_ and wa[3] > (ma.end() + 1.2) * cw_:
+                    x0 = wa[1] + int(ma.end() * cw_ * 1.05)
+                if a_ != b_ and mb.start() == 0 and kind == "dd" and wb[3] > 5.6 * cw_ \
+                        and not getattr(mb, "fuzzy", False):
+                    est = wb[1] + wb[3] - int(5.2 * cw_)
+                    g_ = _gap_cut(im, wb[1] + cw_ * 0.3, wb[1] + wb[3] - int(4.5 * cw_), wb[2], wb[2] + wb[4])
+                    x1 = g_ if g_ else est
+                if kind == "dd" and a_ != b_ and not (wb[3] > 5.6 * cw_):
+                    # số viết tay có thể lấn sang đầu chữ "tháng" (OCR mất chữ "t") →
+                    # tìm khe trắng giữa số và chữ ngay quanh mép trái ô chữ
+                    g_ = _gap_cut(im, x0 + cw_, wb[1] + int(1.2 * cw_), wb[2], wb[2] + wb[4])
+                    if g_ and g_ > x1:
+                        x1 = g_
+                if kind == "dd" and getattr(mb, "fuzzy", False) and wb[3] > 5.6 * cw_:
+                    est = wb[1] + wb[3] - int(5.2 * cw_)
+                    g_ = _gap_cut(im, wb[1] + cw_ * 0.3, wb[1] + wb[3] - int(4.5 * cw_), wb[2], wb[2] + wb[4])
                     x1 = g_ if g_ else est
                 if kind == "mm" and getattr(ma, "fuzzy", False):
                     x0 = wa[1] + wa[3] if wa[3] <= 6.2 * cw_ else wa[1] + wa[3]
