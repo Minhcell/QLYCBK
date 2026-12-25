@@ -2648,6 +2648,21 @@ def parse(raw, tab="gs"):
                 r["ngayxong"] = bd + " - " + kt      # ô "Ngày BĐ - KT"
             elif kt:
                 r["ngayxong"] = kt
+            # Có cả BK4.2 và BK4.3 → ghi riêng từng khoảng, cách nhau "; "
+            #   "25/12/2026-01/01/2027; 01/12/2026-25/12/2026" (BK4.2 trước, BK4.3 sau)
+            if bk.get("2") and bk.get("3"):
+                def _p(x):
+                    try:
+                        dd, mm, yy = x.split("/")
+                        return "%02d/%02d/%s" % (int(dd), int(mm), yy)
+                    except Exception:
+                        return x or ""
+                def _span(ab):
+                    a2, b2 = ab
+                    return (_p(a2) + "-" + _p(b2)) if (a2 and b2) else _p(a2 or b2)
+                s2, s3 = _span(bk["2"]), _span(bk["3"])
+                if s2 and s3 and s2 != s3:
+                    r["ngayxong"] = s2 + "; " + s3
         else:
             bd, kt = r["ngaynhan"], r["ngayxong"]
             if bd and kt and "-" not in kt:
