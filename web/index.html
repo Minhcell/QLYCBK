@@ -464,6 +464,9 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
 .split > [id$="-delall-zone"]{position:relative;height:0;margin:0!important;z-index:6;}
 .split > [id$="-delall-zone"] .btn{position:absolute;right:14px;top:3px;padding:2px 8px!important;font-size:10.5px!important;}
 
+/* Thống kê: cột Nội dung rộng gấp đôi, cột LĐ/CB phối hợp hẹp còn một nửa, đều xuống hàng gọn */
+td.tk-nd{font-size:11px;white-space:normal;min-width:280px;max-width:420px;word-break:break-word;overflow-wrap:anywhere;line-height:1.35;}
+td.tk-ph{font-size:11px;white-space:normal;min-width:75px;max-width:120px;word-break:break-word;overflow-wrap:anywhere;line-height:1.35;}
 /* KẺ KHUNG Ô cho tất cả bảng kết quả (Giám sát, Xác minh, Thống kê, Báo cáo, Tài khoản, xem trước khi Add) */
 table thead th, table tbody td{border-right:1px solid #aebcd3;border-bottom:1px solid #aebcd3;}
 table thead th{border-bottom:2px solid #95a7c4;}
@@ -2190,11 +2193,11 @@ function renderTK(d, tab) {
       <td>${llBadge}</td>
       <td>${badge(r.doituong)}</td>
       <td style="font-size:11px">${esc(r.soca)||'—'}</td>
-      <td style="max-width:140px;font-size:11px" title="${esc(r.noidung)}">${esc(r.noidung)||'—'}</td>
+      <td class="tk-nd">${esc(r.noidung)||'—'}</td>
       <td style="white-space:nowrap;font-size:11px">${r.ngaynhan_f||'—'}</td>
       <td style="white-space:nowrap">${isGs?hanHtml(r.ngayxong):fmtSpans(r.ngayxong)}</td>
       <td>${esc(r.donvi)||'—'}</td>
-      <td style="font-size:11px">${esc(r.doiphoihop||r.phoihop)||'—'}</td>
+      <td class="tk-ph">${esc(r.doiphoihop||r.phoihop)||'—'}</td>
       <td style="font-size:11px">${esc(isGs?r.canbo:r.loaiyc)||'—'}</td>
       <td>${kqBtn}</td>
       <td style="white-space:nowrap">
@@ -2362,6 +2365,22 @@ function editZoom() {
   setTimeout(() => autoGrow($('e-noidung')), 30);
 }
 
+// Tải lại bảng thống kê đang hiển thị (giữ nguyên bộ lọc và trang đang xem)
+async function tkRefresh(tab) {
+  const out = $(tab+'-tk-out');
+  if (!out || !out.innerHTML.trim() || !(tab==='gs' ? gsTkData : xmTkData)) return;
+  const pg = tab==='gs' ? gsTkPage : xmTkPage;
+  const sc = (out.querySelector('.twrap')||{}).scrollTop || 0, wy = window.scrollY;
+  await (tab==='gs' ? gsSearch() : xmSearch());
+  const d = tab==='gs' ? gsTkData : xmTkData;
+  if (pg > 1) {
+    if (tab==='gs') gsTkPage = pg; else xmTkPage = pg;
+    out.innerHTML = renderTK(d, tab);
+  }
+  const tw = out.querySelector('.twrap'); if (tw) tw.scrollTop = sc;
+  window.scrollTo(0, wy);
+}
+
 async function editSave() {
   if (!CANEDIT) { alert('Không có quyền sửa'); return; }
   const tab = val('e-tab'), id = val('e-id');
@@ -2381,6 +2400,7 @@ async function editSave() {
     closeOv('ov-edit');                       // lưu xong → đóng khung sửa
     showToast('✅ Cập nhật thành công!', 'ok', 3000);
     isGs ? gsLoadList() : xmLoadList();
+    tkRefresh(tab);                            // cập nhật liền bảng thống kê (ngày KT, nội dung vừa sửa)
   } else {
     showMsg('edit-msg', d.msg||'❌ Lỗi', 'err');
   }
