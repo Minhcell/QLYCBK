@@ -216,7 +216,14 @@ table tbody tr:hover td{background:#f5f8ff;}
 /* ── XEM TRƯỚC NHIỀU FILE SCAN ── */
 .bt-tbl input,.bt-tbl select,.bt-tbl textarea{width:100%;font-size:11.5px;padding:3px 4px;
   border:1px solid #cbd5e1;border-radius:4px;font-family:inherit;background:#fff;}
-.bt-tbl textarea{min-width:220px;resize:vertical;}
+.bt-tbl textarea{min-width:160px;resize:vertical;}
+.bt-tbl select{min-width:78px !important;max-width:110px;}
+.ns-wrap{display:flex;gap:4px;align-items:center;}
+.ns-wrap input{flex:1;min-width:0;}
+.ns-cal{border:1px solid #cbd5e1;background:#f5f7fb;border-radius:6px;padding:4px 7px;cursor:pointer;font-size:13px;}
+.bt-tbl textarea.bt-ta{min-width:0;resize:none;overflow:hidden;line-height:1.3;white-space:pre-wrap;
+  word-break:break-word;overflow-wrap:anywhere;}
+.bt-tbl td{white-space:normal;}
 .bt-tbl td{vertical-align:top;padding:3px 4px !important;}
 .bt-tbl tr.bt-ok td{background:#ecfdf3;}
 .bt-tbl tr.bt-err td{background:#fdecea;}
@@ -667,7 +674,7 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
                 </div>
                 <div class="ffile" id="gs-scan-cur"></div>
               </div>
-              <div class="frow"><label>Năm Sinh</label><input type="text" id="gs-namsinh" placeholder="VD: 1985"></div>
+              <div class="frow"><label>Năm Sinh</label><div class="ns-wrap"><input type="text" id="gs-namsinh" placeholder="VD: 1985 hoặc 12/05/1985" inputmode="numeric" maxlength="10" oninput="nsFilter(this)"><button type="button" class="ns-cal" title="Chọn ngày sinh" onclick="nsPick('gs-namsinh')">📅</button></div></div>
               <div class="frow f2"><label>Họ Tên Đối Tượng</label><input type="text" id="gs-hoten" placeholder="Họ và tên đối tượng..."></div>
               <div class="frow f2"><label>SĐT Giám Sát <small style="color:#8a9ab8">(nhiều số dùng dấu ; )</small></label><input type="text" id="gs-sdt" placeholder="0901234567; 0907654321..."></div>
               <div class="frow"><label>Tính Chất</label><select id="gs-tinhchat"><option value="">-- Chọn --</option></select></div>
@@ -806,7 +813,7 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
                 </div>
                 <div class="ffile" id="xm-scan-cur"></div>
               </div>
-              <div class="frow"><label>Năm Sinh</label><input type="text" id="xm-namsinh" placeholder="VD: 1985"></div>
+              <div class="frow"><label>Năm Sinh</label><div class="ns-wrap"><input type="text" id="xm-namsinh" placeholder="VD: 1985 hoặc 12/05/1985" inputmode="numeric" maxlength="10" oninput="nsFilter(this)"><button type="button" class="ns-cal" title="Chọn ngày sinh" onclick="nsPick('xm-namsinh')">📅</button></div></div>
               <div class="frow f2"><label>Họ Tên Đối Tượng</label><input type="text" id="xm-hoten" placeholder="Họ và tên đối tượng..."></div>
               <div class="frow f2"><label>SĐT Xác Minh <small style="color:#8a9ab8">(nhiều số dùng dấu ; )</small></label><input type="text" id="xm-sdt" placeholder="0901234567; 0907654321..."></div>
               <div class="frow"><label>Tính Chất</label><select id="xm-tinhchat"><option value="">-- Chọn --</option></select></div>
@@ -929,7 +936,7 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
             </div>
             <div class="ffile" id="e-scan-cur"></div>
           </div>
-          <div class="frow"><label>Năm Sinh</label><input type="text" id="e-namsinh"></div>
+          <div class="frow"><label>Năm Sinh</label><div class="ns-wrap"><input type="text" id="e-namsinh" placeholder="VD: 1985 hoặc 12/05/1985" inputmode="numeric" maxlength="10" oninput="nsFilter(this)"><button type="button" class="ns-cal" title="Chọn ngày sinh" onclick="nsPick('e-namsinh')">📅</button></div></div>
           <div class="frow f2"><label>Họ Tên</label><input type="text" id="e-hoten"></div>
           <div class="frow"><label>Tính Chất</label><select id="e-tinhchat"><option value="">--</option></select></div>
           <div class="frow"><label>Lực Lượng</label><select id="e-lucluong"><option value="">--</option><option>An ninh</option><option>Cảnh sát</option></select></div>
@@ -1557,7 +1564,7 @@ function renderGsList(rows) {
       </td>
       <td style="white-space:nowrap;font-size:11px">${kyHieu}</td>
       <td style="min-width:120px"><strong>${esc(r.hoten)||'—'}</strong></td>
-      <td style="font-size:11px;min-width:120px">${esc(r.sdtgiamsat)||'—'}</td>
+      <td style="font-size:11px;white-space:nowrap">${fmtPhones(r.sdtgiamsat)}</td>
       <td>${esc(r.tinhchat)||'—'}</td>
       <td>${llBadge}</td>
       <td>${badge(r.doituong)}</td>
@@ -1772,14 +1779,14 @@ function renderXmList(rows) {
       </td>
       <td style="white-space:nowrap;font-size:11px">${kyHieu}</td>
       <td style="min-width:120px"><strong>${esc(r.hoten)||'—'}</strong></td>
-      <td style="font-size:11px;min-width:120px">${esc(r.sdtxacminh)||'—'}</td>
+      <td style="font-size:11px;white-space:nowrap">${fmtPhones(r.sdtxacminh)}</td>
       <td>${esc(r.tinhchat)||'—'}</td>
       <td>${llBadge}</td>
       <td>${badge(r.doituong)}</td>
       <td style="font-size:11px">${esc(r.soca)||'—'}</td>
       <td class="nd-cell" style="font-size:11px">${esc(r.noidung)||'—'}</td>
       <td style="white-space:nowrap;font-size:11px">${r.ngaynhan_f||'—'}</td>
-      <td style="font-size:11px">${esc(r.ngayxong)||'—'}</td>
+      <td style="font-size:11px;white-space:nowrap">${fmtSpans(r.ngayxong)}</td>
       <td>${esc(r.donvi)||'—'}</td>
       <td class="ph-cell" style="font-size:11px">${esc(r.doiphoihop||r.phoihop)||'—'}</td>
       <td style="font-size:11px">${esc(r.loaiyc)||'—'}</td>
@@ -2161,14 +2168,14 @@ function renderTK(d, tab) {
       <td style="text-align:center;font-weight:700">${i+1}</td>
       <td style="white-space:nowrap;font-size:11px">${kyHieu}</td>
       <td style="min-width:110px"><strong>${esc(r.hoten)||'—'}</strong></td>
-      <td style="font-size:11px;min-width:110px">${esc(sdt)||'—'}</td>
+      <td style="font-size:11px;white-space:nowrap">${fmtPhones(sdt)}</td>
       <td>${esc(r.tinhchat)||'—'}</td>
       <td>${llBadge}</td>
       <td>${badge(r.doituong)}</td>
       <td style="font-size:11px">${esc(r.soca)||'—'}</td>
       <td style="max-width:140px;font-size:11px" title="${esc(r.noidung)}">${esc(r.noidung)||'—'}</td>
       <td style="white-space:nowrap;font-size:11px">${r.ngaynhan_f||'—'}</td>
-      <td style="white-space:nowrap">${isGs?hanHtml(r.ngayxong):esc(r.ngayxong)||'—'}</td>
+      <td style="white-space:nowrap">${isGs?hanHtml(r.ngayxong):fmtSpans(r.ngayxong)}</td>
       <td>${esc(r.donvi)||'—'}</td>
       <td style="font-size:11px">${esc(r.doiphoihop||r.phoihop)||'—'}</td>
       <td style="font-size:11px">${esc(isGs?r.canbo:r.loaiyc)||'—'}</td>
@@ -2250,11 +2257,65 @@ function editTab(t) {
   });
 }
 
+// ── Năm sinh: chỉ nhận số và dấu "/" (năm hoặc ngày/tháng/năm), có nút chọn ngày ──
+function nsFilter(el) {
+  const v = el.value.replace(/[^0-9\/\-.]/g, '').replace(/[\-.]/g, '/');
+  if (v !== el.value) el.value = v;
+}
+function nsPick(id) {
+  const box = $(id);
+  if (!box) return;
+  const p = document.createElement('input');
+  p.type = 'date';
+  p.style.cssText = 'position:fixed;opacity:0;pointer-events:none;left:0;top:0';
+  const m = (box.value || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) p.value = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  else if (/^\d{4}$/.test(box.value || '')) p.value = `${box.value}-01-01`;
+  document.body.appendChild(p);
+  p.addEventListener('change', () => {
+    if (p.value) { const [y, mo, d] = p.value.split('-'); box.value = `${d}/${mo}/${y}`; }
+    p.remove();
+  });
+  p.addEventListener('blur', () => setTimeout(() => p.remove(), 300));
+  try { p.showPicker(); } catch (e) { p.focus(); p.click(); }
+}
+
+// ── Nhấn Enter = bấm nút chính của khung đang nhập (Tìm / Lưu / Lưu thay đổi) ──
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  const el = e.target;
+  if (!el || !el.closest) return;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA' || tag === 'BUTTON' || (tag === 'INPUT' && /^(file|button|submit|checkbox|radio)$/i.test(el.type))) return;
+  if (tag !== 'INPUT' && tag !== 'SELECT') return;
+  if (el.closest('#ov-batch')) return;                 // bảng xem trước: không tự lưu
+  if (el.closest('#ov-edit')) { e.preventDefault(); editSave(); return; }
+  if (el.closest('.ov')) return;                        // các hộp thoại khác tự xử lý
+  if (el.closest('#panel-gs-thongke')) { e.preventDefault(); gsSearch(); return; }
+  if (el.closest('#panel-xm-thongke')) { e.preventDefault(); xmSearch(); return; }
+  if (el.closest('[id$="-ocr-zone"], [id$="-imp-zone"]')) return;
+  if (el.closest('#panel-gs-nhap .form-zone')) { e.preventDefault(); gsSave(); return; }
+  if (el.closest('#panel-xm-nhap .form-zone')) { e.preventDefault(); xmSave(); return; }
+});
+
+// Hiển thị gọn: mỗi số điện thoại 1 dòng; nhiều khoảng ngày (BK4.2; BK4.3) mỗi khoảng 1 dòng
+function fmtPhones(v) {
+  const t = (v || '').trim();
+  if (!t) return '—';
+  return t.split(/\s*[;,]\s*/).filter(x => x).map(esc).join('<br>');
+}
+function fmtSpans(v) {
+  const t = (v || '').trim();
+  if (!t) return '—';
+  return t.split(/\s*;\s*/).filter(x => x).map(esc).join(';<br>');
+}
+
 // Ô nội dung tự cao theo chữ (xuống hàng vừa khung, không phải cuộn)
 function autoGrow(el) {
   if (!el) return;
   el.style.height = 'auto';
-  el.style.height = Math.min(Math.max(el.scrollHeight + 2, 48), window.innerHeight * 0.6) + 'px';
+  const mn = el.classList.contains('bt-ta') ? 20 : 48;
+  el.style.height = Math.min(Math.max(el.scrollHeight + 2, mn), window.innerHeight * 0.6) + 'px';
   el.style.overflowY = el.scrollHeight > window.innerHeight * 0.6 ? 'auto' : 'hidden';
 }
 
@@ -2675,7 +2736,14 @@ function btOptions(tab, key, cur) {
 function btRowHtml(r, i) {
   const t = bt.tab;
   const inp = (k, ph, w) => `<input data-k="${k}" data-i="${i}" value="${esc(r.d[k] || '')}"
-      placeholder="${ph || ''}" style="min-width:${w || 90}px" oninput="btEdit(this)">`;
+      placeholder="${ph || ''}" style="min-width:${w || 90}px" oninput="${k === 'namsinh' ? 'nsFilter(this);' : ''}btEdit(this)">`;
+  // ô chữ dài: textarea tự xuống hàng gọn trong ô (SĐT / khoảng ngày mỗi phần 1 dòng)
+  const ta = (k, ph, w) => {
+    let v = r.d[k] || '';
+    if (k === 'sdt' || k === 'ngayxong') v = v.split(/\s*;\s*/).filter(x => x).join(';\n');
+    return `<textarea data-k="${k}" data-i="${i}" rows="1" placeholder="${ph || ''}"
+      class="bt-ta" style="min-width:${w || 90}px" oninput="btEdit(this);autoGrow(this)">${esc(v)}</textarea>`;
+  };
   const sel = (k) => `<select data-k="${k}" data-i="${i}" onchange="btEdit(this)" style="min-width:95px">
       ${btOptions(t, k, r.d[k])}</select>`;
   const cls = (r.state !== 'saved' && r.state !== 'skip' && (r.dup || r.dupRow)) ? 'bt-dup'
@@ -2690,18 +2758,18 @@ function btRowHtml(r, i) {
   return `<tr class="${cls}" id="bt-row-${i}"${ro}>
     <td>${i + 1}</td>
     <td><span class="bt-file" onclick="btOpenFile(${i})" title="Mở xem file">${esc(r.label || r.file.name)}</span></td>
-    <td>${inp('kyhieu', 'Ký hiệu', 110)}</td>
-    <td>${inp('hoten', 'Họ tên', 130)}</td>
+    <td>${ta('kyhieu', 'Ký hiệu', 92)}</td>
+    <td>${ta('hoten', 'Họ tên', 100)}</td>
     <td>${inp('namsinh', 'Năm sinh', 70)}</td>
-    <td>${inp('sdt', 'SĐT', 120)}</td>
+    <td>${ta('sdt', 'SĐT', 128)}</td>
     <td>${sel('tinhchat')}</td>
     <td>${sel('lucluong')}</td>
     <td>${sel('doituong')}</td>
-    <td><textarea data-k="noidung" data-i="${i}" rows="2" oninput="btEdit(this)">${esc(r.d.noidung || '')}</textarea></td>
+    <td><textarea data-k="noidung" data-i="${i}" rows="2" oninput="btEdit(this);autoGrow(this)" style="overflow:hidden">${esc(r.d.noidung || '')}</textarea></td>
     <td>${inp('ngaynhan', 'dd/mm/yyyy', 85)}</td>
-    <td>${inp('ngayxong', t === 'xm' ? 'dd/mm - dd/mm/yyyy' : 'dd/mm/yyyy', t === 'xm' ? 130 : 85)}</td>
+    <td>${t === 'xm' ? ta('ngayxong', 'dd/mm - dd/mm/yyyy', 168) : inp('ngayxong', 'dd/mm/yyyy', 85)}</td>
     <td>${sel('donvi')}</td>
-    <td>${inp('phoihop', 'LĐ/CB phối hợp', 150)}</td>
+    <td>${ta('phoihop', 'LĐ/CB phối hợp', 120)}</td>
     ${t === 'xm' ? `<td><select data-k="loaiyc" data-i="${i}" onchange="btEdit(this)" style="min-width:110px">
       ${['', 'Định vị', 'CCDL', 'Định vị, CCDL'].map(v =>
         `<option value="${v}"${(r.d.loaiyc || '') === v ? ' selected' : ''}>${v || '--'}</option>`).join('')}</select></td>` : ''}
@@ -2712,12 +2780,14 @@ function btRowHtml(r, i) {
 
 function btRender() {
   $('bt-body').innerHTML = bt.rows.map(btRowHtml).join('');
+  setTimeout(() => document.querySelectorAll('#bt-body textarea').forEach(autoGrow), 0);
   btStatus();
 }
 function btRenderRow(i) {
   const old = $('bt-row-' + i);
   if (!old) return btRender();
   old.outerHTML = btRowHtml(bt.rows[i], i);
+  setTimeout(() => { const tr = $('bt-row-' + i); if (tr) tr.querySelectorAll('textarea').forEach(autoGrow); }, 0);
   btStatus();
 }
 function btStatus() {
@@ -2738,7 +2808,10 @@ function btStatus() {
 function btEdit(el) {
   const r = bt.rows[+el.dataset.i];
   if (!r) return;
-  r.d[el.dataset.k] = el.value;
+  // ô nhiều dòng (SĐT, khoảng ngày, họ tên…) → lưu lại thành 1 dòng "a; b"
+  r.d[el.dataset.k] = (el.tagName === 'TEXTAREA' && el.dataset.k !== 'noidung')
+    ? el.value.replace(/\s*\n\s*/g, ' ').replace(/\s*;\s*/g, '; ').trim()
+    : el.value;
   if (['kyhieu', 'donvi', 'ngaynhan', 'ngayxong', 'sdt', 'hoten'].includes(el.dataset.k)) {
     clearTimeout(bt.dupTimer);
     bt.dupTimer = setTimeout(() => btCheckDup(), 600);
