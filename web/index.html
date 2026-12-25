@@ -440,6 +440,9 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
 /* Cột Nội dung: xuống hàng gọn trong bề rộng cột, xem đủ nội dung không cần cuộn ngang */
 .list-zone table tbody td.nd-cell{white-space:normal;min-width:220px;max-width:380px;
   word-break:break-word;overflow-wrap:anywhere;line-height:1.35;vertical-align:top;}
+/* Cột LĐ/CB phối hợp: cũng xuống hàng gọn như cột Nội dung */
+.list-zone table tbody td.ph-cell{white-space:normal;min-width:150px;max-width:240px;
+  word-break:break-word;overflow-wrap:anywhere;line-height:1.35;vertical-align:top;}
 .list-zone table tbody tr:nth-child(even) td{background:#fafcff;}
 .list-zone table tbody tr:hover td{background:#eef4ff;}
 .list-zone table tbody td div{flex-wrap:nowrap!important;}
@@ -1563,7 +1566,7 @@ function renderGsList(rows) {
       <td style="white-space:nowrap;font-size:11px">${r.ngaynhan_f||'—'}</td>
       <td style="white-space:nowrap">${hanHtml(r.ngayxong)}</td>
       <td>${esc(r.donvi)||'—'}</td>
-      <td style="font-size:11px">${esc(r.doiphoihop)||'—'}</td>
+      <td class="ph-cell" style="font-size:11px">${esc(r.doiphoihop)||'—'}</td>
       <td style="font-size:11px">${esc(r.canbo)||'—'}</td>
       <td>${kqBtn}</td>
     </tr>`;
@@ -1743,7 +1746,7 @@ function renderXmList(rows) {
       <td style="white-space:nowrap;font-size:11px">${r.ngaynhan_f||'—'}</td>
       <td style="font-size:11px">${esc(r.ngayxong)||'—'}</td>
       <td>${esc(r.donvi)||'—'}</td>
-      <td style="font-size:11px">${esc(r.doiphoihop||r.phoihop)||'—'}</td>
+      <td class="ph-cell" style="font-size:11px">${esc(r.doiphoihop||r.phoihop)||'—'}</td>
       <td style="font-size:11px">${esc(r.loaiyc)||'—'}</td>
       <td>${kqBtn}</td>
     </tr>`;
