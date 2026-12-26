@@ -643,9 +643,26 @@ def a_gs_edit():
     return ok(msg="Cập nhật thành công")
 
 
+def _del_guard(allow_user=False):
+    """Xóa yêu cầu phải nhập đúng MẬT KHẨU ADMIN.
+    - Tài khoản Admin: nhập mật khẩu của mình (hoặc của Admin khác).
+    - Tài khoản phụ (khi allow_user=True, tức xóa từng yêu cầu): phải nhập mật khẩu của 1 Admin.
+    - Xóa tất cả: chỉ Admin."""
+    if not is_admin() and not (allow_user and can_edit()):
+        return "Chỉ tài khoản Admin mới được xóa" if not allow_user else "Không có quyền xóa"
+    pw = request.form.get("delpw") or ""
+    if not pw:
+        return "Chưa nhập mật khẩu Admin"
+    for row in db.q("SELECT password FROM users WHERE role='admin'"):
+        if db.pwcheck(row["password"], pw) or db.pwcheck(row["password"], pw.strip()):
+            return None
+    return "Mật khẩu Admin không đúng"
+
+
 def a_gs_del():
-    if not can_edit():
-        return err("Không có quyền xóa")
+    e = _del_guard(allow_user=True)
+    if e:
+        return err(e)
     rid = I(request.form.get("id"))
     row = db.q1("SELECT scan_file FROM giamsat WHERE id=?", (rid,))
     if row:
@@ -661,6 +678,9 @@ def a_gs_del_all():
         return err("Chỉ tài khoản Admin mới được xóa tất cả")
     if S(request.form.get("confirm")) != "XOA TAT CA":
         return err("Chưa xác nhận đúng")
+    e = _del_guard()
+    if e:
+        return err(e)
     cnt = db.q1("SELECT COUNT(*) c FROM giamsat")["c"]
     for r in db.q("SELECT scan_file FROM giamsat WHERE scan_file<>''"):
         delete_file(r["scan_file"])
@@ -824,8 +844,9 @@ def a_xm_edit():
 
 
 def a_xm_del():
-    if not can_edit():
-        return err("Không có quyền xóa")
+    e = _del_guard(allow_user=True)
+    if e:
+        return err(e)
     rid = I(request.form.get("id"))
     row = db.q1("SELECT scan_file FROM xacminh WHERE id=?", (rid,))
     if row:
@@ -841,6 +862,9 @@ def a_xm_del_all():
         return err("Chỉ tài khoản Admin mới được xóa tất cả")
     if S(request.form.get("confirm")) != "XOA TAT CA":
         return err("Chưa xác nhận đúng")
+    e = _del_guard()
+    if e:
+        return err(e)
     cnt = db.q1("SELECT COUNT(*) c FROM xacminh")["c"]
     for r in db.q("SELECT scan_file FROM xacminh WHERE scan_file<>''"):
         delete_file(r["scan_file"])

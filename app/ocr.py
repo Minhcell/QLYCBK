@@ -729,7 +729,7 @@ def _ocr_pdf(gs, tess, tmp_in, uid, lang, td_arg, raw, log):
     pat = os.path.join(TMP, "scan_%s_p%%d.png" % uid)
     rc, _ = _run([gs, "-dNOPAUSE", "-dBATCH", "-dNOSAFER", "-dQUIET",
                   "-dNumRenderingThreads=%d" % _workers(),
-                  "-sDEVICE=pnggray", "-r300", "-sOutputFile=" + pat, tmp_in])
+                  "-sDEVICE=pnggray", "-r%d" % OCR_DPI, "-sOutputFile=" + pat, tmp_in])
     log.append("GS_render_all ret=%d" % rc)
     pngs = []
     pg = 1
@@ -956,6 +956,11 @@ def _ocr_page(tess, png, base, lang, td_arg, log, tag, env):
         if len(VIET_RE.findall(t2)) > vc:
             lines, text, vc = l2, t2, len(VIET_RE.findall(t2))
     try:
+        if _fix_handwritten(tess, png, base, lines, td_arg, env, log, tag):
+            text = "\n".join(_line_text(l) for l in lines)
+    except Exception as e:
+        log.append("%s ghi_tay LỖI %s" % (tag, str(e)[:80]))
+    try:
         fixed = _fix_phone_lines(tess, png, base, lines, td_arg, env, log, tag)
         if fixed:
             text = "\n".join(_line_text(l) for l in lines)
@@ -965,7 +970,565 @@ def _ocr_page(tess, png, base, lang, td_arg, log, tag, env):
     return text
 
 
+# ══════════════════════════════════════════════════════════
+#  SỐ VĂN BẢN / NGÀY THÁNG GHI TAY ở đầu phiếu ("Số: 245 /PC02", "ngày 23 tháng 12 năm 2026")
+#  Cắt đúng chỗ trống giữa "Số:" và "/PC02", giữa "ngày"–"tháng"–"năm", đọc riêng phần số
+#  bằng nhiều cách xử lý ảnh rồi bỏ phiếu chọn kết quả xuất hiện nhiều nhất.
+# ══════════════════════════════════════════════════════════
+def _xcut(w, k):
+    """Toạ độ x sau k ký tự đầu của word w (ước lượng theo tỉ lệ)."""
+    n = max(1, len(w[0]))
+    return w[1] + int(w[3] * min(k, n) / n)
+
+
+def _gap_cut(im, x_lo, x_hi, top, bot):
+    """Cột trắng (khe hở) xa nhất bên phải trong [x_lo, x_hi] trên dải dòng → điểm tách."""
+    if im is None or x_hi - x_lo < 4:
+        return None
+    px = im.load()
+    best = None
+    run = 0
+    for x in range(int(x_lo), int(x_hi)):
+        blank = True
+        for y in range(max(0, int(top)), min(im.size[1], int(bot))):
+            if px[x, y] < 150:
+                blank = False
+                break
+        run = run + 1 if blank else 0
+        if run >= 2:
+            best = x - run // 2
+    return best
+
+
+def _hw_targets(lines, im=None):
+    """Tìm các vùng cần đọc lại: [(li, kind, x0, x1, top, bot, lo_idx, hi_idx)]."""
+    out = []
+    for li, ws in enumerate(lines[:18]):
+        if not ws:
+            continue
+        hs = sorted(w[4] for w in ws)
+        lh = hs[len(hs) // 2]
+        top = min(w[2] for w in ws)
+        bot = max(w[2] + w[4] for w in ws)
+        T = [_strip_vn(w[0]).lower() for w in ws]
+        ltxt = " ".join(T)
+        # dòng số điện thoại / IMEI / CCCD / ngày sinh / ngày BK → không phải số & ngày văn bản
+        if re.search(r"dien\s*thoai|thue\s*bao|\bsdt\b|imei|imsi|cccd|cmnd|can\s*cuoc|"
+                     r"sinh|tu\s*ngay|den\s*ngay|\bbk\s*4|bien\s*phap", ltxt):
+            continue
+        # --- Số: ... /PC02
+        si = next((k for k, t in enumerate(T) if re.match(r"^s[o0]\s*[:.]?", t) and
+                   (len(t) <= 3 or re.match(r"^s[o0][:.]", t))), -1)
+        if si >= 0 and si < 4:
+            sl = next((k for k in range(si, len(ws))
+                       if re.search(r"/\s*[A-Za-zĐđ]?[A-ZĐ][A-ZĐ0-9\-]", ws[k][0])), -1)
+            if sl >= 0:
+                t0 = T[si]
+                x0 = _xcut(ws[si], 3) if si == sl or re.match(r"^s[o0][:.]\S", t0) else ws[si][1] + ws[si][3]
+                x1 = _xcut(ws[sl], T[sl].index("/"))
+                mid = ws[si + 1:sl] if sl > si else []
+                digs = "".join(re.sub(r"\D", "", w[0]) for w in mid) + \
+                    re.sub(r"\D", "", ws[sl][0].split("/")[0]) if sl != si else \
+                    re.sub(r"\D", "", ws[si][0].split("/")[0])
+                confs = [w[5] for w in mid] + [ws[sl][5]]
+                if x1 - x0 > lh * 0.6:
+                    out.append((li, "so", x0, x1, top - int(0.7 * lh), bot + int(0.7 * lh), si, sl, digs,
+                                min(confs or [0]), 0, 0))
+        # --- ngày .. tháng .. năm  (từ khoá có thể dính chữ/số: "Nai,ngày23tháng")
+        def _kw(pat, start):
+            for k in range(max(0, start), len(T)):
+                m = re.search(pat, T[k])
+                if m:
+                    return k, m
+            return -1, None
+        # chỉ xét dòng ngày tháng thật: có "ngày" đứng riêng + "năm"/năm 4 số; bỏ dòng họ tên
+        if re.search(r"h[o0]\s*(?:va\s*)?ten", ltxt) or not re.search(r"(?<![a-z])n[a-z]?m(?![a-z])|(?:19|20)\d\d", ltxt):
+            ni, mn = -1, None
+        else:
+            ni, mn = _kw(r"(?<![a-z])ng[a-z]?y(?![a-z])", 0)
+        ti, mt = _kw(r"th[a-z]{0,3}ng", ni) if ni >= 0 else (-1, None)
+        if ni >= 0 and ti < 0:
+            # chữ "tháng" bị số viết tay dính vào nên đọc sai ("váng", "thảng"…) → khớp gần đúng
+            import difflib
+            for k in range(ni + 1, len(T)):
+                core = re.sub(r"[^a-z]", "", T[k])
+                if 3 <= len(core) <= 7 and difflib.SequenceMatcher(None, core, "thang").ratio() >= 0.6:
+                    m_ = re.search(re.escape(core[:2]), T[k]) if core else None
+                    class _M:
+                        pass
+                    mt = _M()
+                    st_ = T[k].find(core[0])
+                    mt.start = (lambda v=st_: v)
+                    mt.end = (lambda v=st_ + len(core): v)
+                    mt.fuzzy = True
+                    ti = k
+                    break
+        if ti == ni and ti >= 0 and mt.start() < mn.end():
+            ti, mt = _kw(r"th[a-z]{0,3}ng", ni + 1)
+        yi, my = _kw(r"n[a-z]?m(?![a-z])", ti) if ti >= 0 else (-1, None)
+        if yi == ti and yi >= 0 and my.start() < mt.end():
+            yi, my = _kw(r"n[a-z]?m(?![a-z])", ti + 1)
+        if ni >= 0 and ti >= 0:
+            for kind, (a_, ma), (b_, mb) in (("dd", (ni, mn), (ti, mt)), ("mm", (ti, mt), (yi, my))):
+                if b_ < 0:
+                    continue
+                wa, wb = ws[a_], ws[b_]
+                x0 = _xcut(wa, ma.end())
+                x1 = _xcut(wb, mb.start()) if a_ != b_ else _xcut(wb, mb.start())
+                # bề rộng 1 ký tự đánh máy (lấy trung vị các chữ đọc rõ trên dòng)
+                _cws = sorted(w[3] / max(1, len(w[0])) for w in ws if w[5] >= 88 and len(w[0]) >= 3)
+                cw_ = max(8, int(_cws[len(_cws) // 2])) if _cws else \
+                    (max(8, int(ws[ni][3] / max(1, len(ws[ni][0])))) if ni >= 0 else lh // 2)
+                # số viết tay hay dính vào ô chữ "ngày"/"tháng" làm ô chữ rộng ra:
+                # tính lại mép theo bề rộng chữ đánh máy
+                if ma.start() == 0 and a_ != b_ and wa[3] > (ma.end() + 1.2) * cw_:
+                    x0 = wa[1] + int(ma.end() * cw_ * 1.05)
+                if a_ != b_ and mb.start() == 0 and kind == "dd" and wb[3] > 5.6 * cw_ \
+                        and not getattr(mb, "fuzzy", False):
+                    est = wb[1] + wb[3] - int(5.2 * cw_)
+                    g_ = _gap_cut(im, wb[1] + cw_ * 0.3, wb[1] + wb[3] - int(4.5 * cw_), wb[2], wb[2] + wb[4])
+                    x1 = g_ if g_ else est
+                if kind == "dd" and a_ != b_ and not (wb[3] > 5.6 * cw_):
+                    # số viết tay có thể lấn sang đầu chữ "tháng" (OCR mất chữ "t") →
+                    # tìm khe trắng giữa số và chữ ngay quanh mép trái ô chữ
+                    g_ = _gap_cut(im, x0 + cw_, wb[1] + int(1.2 * cw_), wb[2], wb[2] + wb[4])
+                    if g_ and g_ > x1:
+                        x1 = g_
+                if kind == "dd" and getattr(mb, "fuzzy", False) and wb[3] > 5.6 * cw_:
+                    est = wb[1] + wb[3] - int(5.2 * cw_)
+                    g_ = _gap_cut(im, wb[1] + cw_ * 0.3, wb[1] + wb[3] - int(4.5 * cw_), wb[2], wb[2] + wb[4])
+                    x1 = g_ if g_ else est
+                if kind == "mm" and getattr(ma, "fuzzy", False):
+                    x0 = wa[1] + wa[3] if wa[3] <= 6.2 * cw_ else wa[1] + wa[3]
+                if a_ == b_:
+                    mid_txt = wa[0][ma.end():mb.start()]
+                    confs = [wa[5]]
+                else:
+                    mid_txt = wa[0][ma.end():] + " ".join(w[0] for w in ws[a_ + 1:b_]) + wb[0][:mb.start()]
+                    confs = [w[5] for w in ws[a_ + 1:b_]] + [wa[5]]
+                digs = re.sub(r"\D", "", mid_txt)
+                if x1 - x0 > lh * 0.5:
+                    out.append((li, kind, x0, x1, top - int(0.7 * lh), bot + int(0.7 * lh), a_, b_, digs, min(confs),
+                                ma.end(), mb.start()))
+    return out
+
+
+def _hw_read(im, targets, tess, base, td_arg, env):
+    """Đọc phần số viết tay ở mỗi vùng với 4 biến thể ảnh → bỏ phiếu."""
+    from PIL import Image, ImageOps, ImageFilter
+    parts = []
+    crops = {}
+    for ti, (li, kind, x0, x1, t, b, *_r) in enumerate(targets):
+        x0 = max(0, int(x0) + 2); x1 = min(im.size[0], int(x1) - 2)
+        t = max(0, int(t)); b = min(im.size[1], int(b))
+        if x1 - x0 < 8 or b - t < 8:
+            continue
+        cr = im.crop((x0, t, x1, b))
+        # bỏ viền trắng
+        bb = ImageOps.invert(cr).point(lambda v: 255 if v > 60 else 0).getbbox()
+        if not bb:
+            continue
+        cr = cr.crop((max(0, bb[0] - 6), max(0, bb[1] - 6), min(cr.size[0], bb[2] + 6),
+                      min(cr.size[1], bb[3] + 6)))
+        crops[ti] = cr
+        h = cr.size[1]
+        sc = max(1.0, 70.0 / max(1, h))
+        base_im = cr.resize((int(cr.size[0] * sc), int(h * sc)), Image.LANCZOS) if sc > 1.05 else cr
+        bw = base_im.point(lambda v: 0 if v < 150 else 255)
+        vars_ = [base_im, bw, bw.filter(ImageFilter.MinFilter(3)),
+                 base_im.resize((int(base_im.size[0] * 1.6), int(base_im.size[1] * 1.6)), Image.LANCZOS)]
+        for v in vars_:
+            parts.append((ti, ImageOps.expand(v, border=20, fill=255)))
+    if not parts:
+        return {}
+    gap = 50
+    Wd = max(p_[1].size[0] for p_ in parts) + 2 * gap
+    Hd = sum(p_[1].size[1] for p_ in parts) + gap * (len(parts) + 1)
+    sheet = Image.new("L", (Wd, Hd), 255)
+    pos, y = [], gap
+    for ti, v in parts:
+        sheet.paste(v, (gap, y))
+        pos.append((y, y + v.size[1], ti))
+        y += v.size[1] + gap
+    fn = base + "_hw.png"
+    sheet.save(fn)
+    _run([tess, fn, base + "_hw", "-l", "eng"] + td_arg +
+         ["--psm", "6", "--oem", "1", "-c", "tessedit_char_whitelist=0123456789", "tsv"], env=env)
+    rows = _read_tsv(base + "_hw.tsv")
+    _rm(base + "_hw.tsv")
+    _rm(fn)
+    votes = {}
+    for ws in rows:
+        yc = sum(w[2] + w[4] / 2.0 for w in ws) / len(ws)
+        for y0, y1, ti in pos:
+            if y0 <= yc <= y1:
+                d = re.sub(r"\D", "", "".join(w[0] for w in ws))
+                if d:
+                    votes.setdefault(ti, []).append(d)
+                break
+    out = {}
+    for ti in set(list(votes) + list(crops)):
+        vs = votes.get(ti, [])
+        ts = ""
+        if vs:
+            cnt = {}
+            for v in vs:
+                cnt[v] = cnt.get(v, 0) + 1
+            ts = max(cnt.items(), key=lambda kv: (kv[1], len(kv[0])))[0]
+        cs, ps = _hw_classify(crops[ti]) if ti in crops else ("", [])
+        pm = min(ps) if ps else 0.0
+        pmean = sum(ps) / len(ps) if ps else 0.0
+        if cs and (cs == ts or pm >= 0.75):
+            out[ti] = (cs, pm, cs == ts, pmean)
+        elif cs and ts and len(cs) == len(ts):
+            out[ti] = ("".join(c if p >= 0.6 else t for c, t, p in zip(cs, ts, ps)), pm, False, pmean)
+        elif cs and pmean >= 0.75:
+            out[ti] = (cs, pm, False, pmean)
+        elif ts:
+            out[ti] = (ts, 0.0, False, 0.0)
+        elif cs and pmean >= 0.6:
+            out[ti] = (cs, pm, False, pmean)
+    return out
+
+
+# ── Bộ nhận dạng CHỮ SỐ VIẾT TAY (mạng nơ-ron nhỏ huấn luyện trên chữ số viết tay MNIST
+#    + chữ viết tay mô phỏng), chạy bằng Python thuần, không cần thư viện ngoài ──
+_MLP = None
+
+
+def _mlp():
+    global _MLP
+    if _MLP is None:
+        _MLP = False
+        try:
+            import json
+            p = os.path.join(_best_dir() or "", "digits_mlp.json")
+            if os.path.isfile(p):
+                with open(p, "r") as fh:
+                    _MLP = json.load(fh)
+        except Exception:
+            _MLP = False
+    return _MLP
+
+
+def _digit_vec(gray):
+    """Ảnh xám 1 chữ số (mực tối) → vector 20x20 giống lúc huấn luyện."""
+    from PIL import Image, ImageOps
+    inv = ImageOps.invert(gray)
+    # bỏ nền xám (ảnh chụp / scan xám): nền → 0, nét mực đậm nhất → 255
+    hist = inv.histogram()
+    tot = sum(hist)
+    acc, bg = 0, 0
+    for i_, c_ in enumerate(hist):
+        acc += c_
+        if acc >= tot * 0.6:
+            bg = i_
+            break
+    mx = max(i_ for i_, c_ in enumerate(hist) if c_) if tot else 255
+    if mx - bg > 30:
+        sc_ = 255.0 / (mx - bg)
+        inv = inv.point(lambda v: 0 if v <= bg + 8 else min(255, int((v - bg) * sc_)))
+    bb = inv.point(lambda v: 255 if v > 60 else 0).getbbox()
+    if not bb:
+        return None
+    a = inv.crop(bb)
+    w, h = a.size
+    sc = 16.0 / max(w, h)
+    a = a.resize((max(1, int(round(w * sc))), max(1, int(round(h * sc)))), Image.BILINEAR)
+    out = Image.new("L", (20, 20), 0)
+    out.paste(a, ((20 - a.size[0]) // 2, (20 - a.size[1]) // 2))
+    return [v / 255.0 for v in out.getdata()]
+
+
+def _mlp_predict(vec):
+    import math
+    m = _mlp()
+    W1, b1, W2, b2 = m["W1"], m["b1"], m["W2"], m["b2"]
+    nh = len(b1)
+    h = list(b1)
+    for i, x in enumerate(vec):
+        if x:
+            row = W1[i]
+            for j in range(nh):
+                h[j] += x * row[j]
+    h = [v if v > 0 else 0.0 for v in h]
+    o = list(b2)
+    for j, hv in enumerate(h):
+        if hv:
+            row = W2[j]
+            for k in range(10):
+                o[k] += hv * row[k]
+    mx = max(o)
+    e = [math.exp(v - mx) for v in o]
+    t = sum(e)
+    p = [v / t for v in e]
+    k = max(range(10), key=lambda i: p[i])
+    return str(k), p[k]
+
+
+def _deslant(cr):
+    """Nắn thẳng chữ viết tay nghiêng: thử nhiều góc, chọn góc làm hình chiếu dọc 'nhọn' nhất."""
+    from PIL import Image, ImageOps
+    w, h = cr.size
+    mn = min(cr.getdata())
+    thr = max(100, min(185, (mn + 255) // 2))
+    bw = cr.point(lambda v: 255 if v < thr else 0)          # mực = 255
+    best, bk = None, 0.0
+    for k in (0.2, 0.1, 0.0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7):
+        ext = int(abs(k) * h) + 4
+        im = ImageOps.expand(bw, border=(ext, 0, ext, 0), fill=0)
+        im = im.transform(im.size, Image.AFFINE, (1, k, -k * h / 2.0, 0, 1, 0), fillcolor=0)
+        W = im.size[0]
+        px = im.load()
+        cols = [0] * W
+        for x in range(W):
+            c = 0
+            for y in range(0, h, 2):
+                if px[x, y]:
+                    c += 1
+            cols[x] = c
+        sc = sum(c * c for c in cols)
+        if best is None or sc > best:
+            best, bk = sc, k
+    ext = int(abs(bk) * h) + 4
+    g = ImageOps.expand(cr, border=(ext, 0, ext, 0), fill=255)
+    if bk:
+        g = g.transform(g.size, Image.AFFINE, (1, bk, -bk * h / 2.0, 0, 1, 0),
+                        resample=Image.BICUBIC, fillcolor=255)
+    return g
+
+
+def _clean_seg(sub, thr):
+    """Xoá mẩu nét nhỏ bị cắt sang từ chữ số bên cạnh (chạm mép trái/phải đoạn cắt)."""
+    w, h = sub.size
+    px = sub.load()
+    ink = [[px[x, y] < thr for x in range(w)] for y in range(h)]
+    seen = [[False] * w for _ in range(h)]
+    comps = []
+    for y in range(h):
+        for x in range(w):
+            if ink[y][x] and not seen[y][x]:
+                st = [(x, y)]; seen[y][x] = True; pts = []
+                while st:
+                    cx, cy = st.pop(); pts.append((cx, cy))
+                    for dx in (-1, 0, 1):
+                        for dy in (-1, 0, 1):
+                            nx, ny = cx + dx, cy + dy
+                            if 0 <= nx < w and 0 <= ny < h and ink[ny][nx] and not seen[ny][nx]:
+                                seen[ny][nx] = True; st.append((nx, ny))
+                comps.append(pts)
+    if len(comps) <= 1:
+        return sub
+    big = max(len(c) for c in comps)
+    out = sub.copy()
+    op = out.load()
+    for c in comps:
+        if len(c) < 0.25 * big and any(x <= 1 or x >= w - 2 for x, _ in c):
+            for x, y in c:
+                op[x, y] = 255
+    return out
+
+
+def _hw_classify(cr):
+    """Nắn nghiêng → tách từng chữ số (vùng mực liền nhau, tách tiếp nếu dính nhau)
+    → nhận dạng. Trả về (chuỗi số, [độ tin cậy])."""
+    if not _mlp():
+        return "", []
+    try:
+        cr = _deslant(cr)
+    except Exception:
+        pass
+    w, h = cr.size
+    px = cr.load()
+    mn = min(cr.getdata())
+    thr = max(100, min(185, (mn + 255) // 2))
+    ink = [[px[x, y] < thr for x in range(w)] for y in range(h)]
+    seen = [[False] * w for _ in range(h)]
+    comps = []
+    for y in range(h):
+        for x in range(w):
+            if ink[y][x] and not seen[y][x]:
+                st = [(x, y)]
+                seen[y][x] = True
+                x0 = x1 = x; y0 = y1 = y; n = 0
+                while st:
+                    cx, cy = st.pop()
+                    n += 1
+                    x0 = min(x0, cx); x1 = max(x1, cx); y0 = min(y0, cy); y1 = max(y1, cy)
+                    for dx in (-1, 0, 1):
+                        for dy in (-1, 0, 1):
+                            nx, ny = cx + dx, cy + dy
+                            if 0 <= nx < w and 0 <= ny < h and ink[ny][nx] and not seen[ny][nx]:
+                                seen[ny][nx] = True
+                                st.append((nx, ny))
+                comps.append([x0, y0, x1, y1, n])
+    if not comps:
+        return "", []
+    big = max(c[4] for c in comps)
+    # bỏ chữ in của dòng trên/dưới lọt vào vùng cắt: mẩu chạm mép trên/dưới và thấp hơn hẳn
+    mains = [c for c in comps if c[4] >= 0.3 * big]
+    hmed = sorted(c[3] - c[1] + 1 for c in mains)[len(mains) // 2] if mains else 1
+    comps = [c for c in comps if not ((c[1] <= 1 or c[3] >= h - 2) and (c[3] - c[1] + 1) < 0.7 * hmed)]
+    if comps:
+        L = max(comps, key=lambda c: (c[3] - c[1], c[4]))
+        Lh = L[3] - L[1] + 1
+        comps = [c for c in comps if not (c[3] < L[1] + 0.3 * Lh or c[1] > L[3] - 0.3 * Lh)
+                 or (c[3] - c[1] + 1) >= 0.6 * Lh]
+    if not comps:
+        return "", []
+    big = max(c[4] for c in comps)
+    hmax = max(c[3] - c[1] + 1 for c in comps)
+    comps = [c for c in comps if c[4] >= max(10, 0.05 * big) and (c[3] - c[1] + 1) >= 0.3 * hmax]
+    comps.sort(key=lambda c: c[0])
+    merged = []
+    for c in comps:
+        if merged:
+            p = merged[-1]
+            ov = min(p[2], c[2]) - max(p[0], c[0])
+            if ov > 0.5 * min(p[2] - p[0] + 1, c[2] - c[0] + 1):
+                merged[-1] = [min(p[0], c[0]), min(p[1], c[1]), max(p[2], c[2]), max(p[3], c[3]), p[4] + c[4]]
+                continue
+        merged.append(c)
+    # bỏ nét "/" dính sát mép phải (thuộc "/PC02")
+    while merged and merged[-1][2] >= w - 3 and \
+            (merged[-1][2] - merged[-1][0] + 1) < 0.45 * (merged[-1][3] - merged[-1][1] + 1) and len(merged) > 1:
+        merged.pop()
+    if not merged:
+        return "", []
+    # chữ số viết dính nhau → thử các cách tách (tại cột ít mực), chọn cách mà bộ nhận
+    # dạng tin cậy nhất; tách thêm phải "đáng" hơn hẳn mới chọn (tránh tách đôi 1 chữ số)
+    import math
+    hh = max(c[3] - c[1] + 1 for c in merged) if merged else 1
+
+    def _score(x0, x1, y0=0, y1=None):
+        y1 = h - 1 if y1 is None else y1
+        sub = _clean_seg(cr.crop((x0, max(0, y0 - 3), x1 + 1, min(h, y1 + 4))), thr)
+        v = _digit_vec(sub)
+        if v is None:
+            return None
+        return _mlp_predict(v)
+
+    boxes = []
+    for c in merged:
+        cw = c[2] - c[0] + 1
+        if cw <= 0.75 * hh:
+            boxes.append((c[0], c[1], c[2], c[3]))
+            continue
+        colc = [sum(1 for y in range(c[1], c[3] + 1) if ink[y][x]) for x in range(c[0], c[2] + 1)]
+        mxc = max(colc) or 1
+        cand = [x for x in range(int(0.22 * hh), cw - int(0.22 * hh))
+                if colc[x] <= 0.45 * mxc and colc[x] <= min(colc[max(0, x - 3):x + 4])]
+        # gộp các điểm cắt sát nhau
+        cc = []
+        for x in cand:
+            if not cc or x - cc[-1] > 0.18 * hh:
+                cc.append(x)
+        cand = cc[:6]
+        best_seg, best_sc = [(0, cw - 1)], None
+        segs = [[(0, cw - 1)]]
+        for i in cand:
+            segs.append([(0, i), (i + 1, cw - 1)])
+        for i in range(len(cand)):
+            for j in range(i + 1, len(cand)):
+                segs.append([(0, cand[i]), (cand[i] + 1, cand[j]), (cand[j] + 1, cw - 1)])
+        for sg in segs:
+            if any((b2 - a2 + 1) < 0.2 * hh or (b2 - a2 + 1) > 1.5 * hh for a2, b2 in sg):
+                continue
+            tot, okk = 0.0, True
+            for a2, b2 in sg:
+                r_ = _score(c[0] + a2, c[0] + b2, c[1], c[3])
+                if not r_:
+                    okk = False
+                    break
+                tot += math.log(max(1e-6, r_[1]))
+            if not okk:
+                continue
+            sc = tot - 0.6 * (len(sg) - 1)
+            if best_sc is None or sc > best_sc:
+                best_sc, best_seg = sc, sg
+        for a2, b2 in best_seg:
+            boxes.append((c[0] + a2, c[1], c[0] + b2, c[3]))
+    s_, ps = "", []
+    for (x0, y0, x1, y1) in boxes:
+        sub = _clean_seg(cr.crop((x0, max(0, y0 - 3), x1 + 1, min(h, y1 + 4))), thr)
+        v = _digit_vec(sub)
+        if v is None:
+            continue
+        d, p = _mlp_predict(v)
+        s_ += d
+        ps.append(p)
+    return s_, ps
+
+
+def _fix_handwritten(tess, png, base, lines, td_arg, env, log, tag):
+    try:
+        from PIL import Image
+        im = Image.open(png).convert("L")
+    except Exception:
+        return 0
+    targets = _hw_targets(lines, im)
+    if not targets:
+        return 0
+    res = _hw_read(im, targets, tess, base, td_arg, env)
+    done = 0
+    # áp dụng từ phải sang trái trong mỗi dòng để chỉ số word không lệch
+    for ti in sorted(res, key=lambda k: (targets[k][0], -targets[k][6])):
+        li, kind, x0, x1, t, b, a_, b_, old, oconf, ea, sb = targets[ti]
+        val, pm, agree, pmean = res[ti]
+        if old and old == val:
+            continue
+        # đã có số (thường là số đánh máy): chỉ thay khi 2 cách đọc riêng cùng ra 1 kết quả
+        # và chắc chắn, hoặc số cũ rõ ràng sai (quá dài / ngày tháng không hợp lệ)
+        old_bad = (kind == "so" and len(old) > 5) or \
+                  (kind == "dd" and old and not (len(old) <= 2 and 1 <= int(old) <= 31)) or \
+                  (kind == "mm" and old and not (len(old) <= 2 and 1 <= int(old) <= 12))
+        # số dính liền "/PC02" (vd "245/PC02") gần như chắc là số đánh máy → xét chặt;
+        # số đứng tách riêng hoặc ngày tháng đọc kém tin cậy → có thể là chữ viết tay
+        typed = (kind == "so" and bool(re.match(r"^\d+/", lines[li][b_][0] if b_ < len(lines[li]) else ""))) \
+            or (kind != "so" and oconf >= 90)
+        if old and not old_bad:
+            if typed and not (agree and pm >= 0.9 and oconf < 92):
+                continue
+            # đã đọc ra số hợp lệ → chỉ thay khi 2 cách đọc cùng ra 1 kết quả,
+            # hoặc bộ nhận dạng chữ viết tay rất chắc mà số cũ đọc kém tin cậy
+            # số cũ đọc kém (chữ viết tay bị đọc thành ký tự lạ) và bộ nhận dạng ra nhiều chữ số hơn
+            weak_old = oconf < 75 and len(val) > len(old) and pmean >= 0.75
+            if not typed and not (agree or (pm >= 0.95 and oconf < 70) or weak_old):
+                continue
+        ok = (kind == "so" and 1 <= len(val) <= 5) or \
+             (kind == "dd" and len(val) <= 2 and 1 <= int(val) <= 31) or \
+             (kind == "mm" and len(val) <= 2 and 1 <= int(val) <= 12)
+        if not ok:
+            continue
+        ws = lines[li]
+        if kind == "so":
+            sw = ws[b_]
+            tail = sw[0][sw[0].index("/"):].upper()
+            if a_ == b_:
+                new = [list(sw)]
+                new[0][0] = "Số: " + val + tail
+                lines[li] = ws[:a_] + new + ws[b_ + 1:]
+            else:
+                nw = list(sw); nw[0] = val + tail
+                hd = list(ws[a_]); hd[0] = re.match(r"^\D*", hd[0]).group(0) or "Số:"
+                lines[li] = ws[:a_] + [hd, nw] + ws[b_ + 1:]
+        else:
+            wa, wb = list(ws[a_]), list(ws[b_])
+            if a_ == b_:
+                wa[0] = wa[0][:ea] + " " + val + " " + wa[0][sb:]
+                lines[li] = ws[:a_] + [wa] + ws[a_ + 1:]
+            else:
+                wa[0] = wa[0][:ea]
+                wb[0] = wb[0][sb:]
+                mid = [wa if wa[0] else None, [val, int(x0), wa[2], max(1, int(x1 - x0)), wa[4], 90.0], wb]
+                lines[li] = ws[:a_] + [m for m in mid if m] + ws[b_ + 1:]
+        done += 1
+        log.append("%s ghi_tay %s=%s" % (tag, kind, val))
+    return done
+
+
 # ── Chữ in nghiêng: đọc thêm 1 lượt trên ảnh đã nắn thẳng, lấy dòng tự tin hơn ──
+OCR_DPI = int(os.environ.get("QLYC_OCR_DPI", "300"))
 ITALIC_K = 0.2                     # tan(~11°), độ nghiêng thường gặp của chữ in nghiêng
 
 
@@ -984,8 +1547,14 @@ def _ocr_with_italic(tess, png, base, lang, td_arg, env, log, tag):
          env=env)
     main = _read_tsv(base + ".tsv")
     _rm(base + ".tsv")
+    # dòng kém tin cậy + LUÔN đọc lại các dòng họ tên / năm sinh / số điện thoại
+    # (hay gõ in nghiêng, đọc sai mà Tesseract vẫn "tự tin")
+    _FLD = re.compile(r"[Hh][ọoỌO]\s*(?:và\s*)?[Tt][êeÊE]n|HỌ\s*(?:VÀ\s*)?TÊN|n[ăa]m\s*s[iíỉ]nh|"
+                      r"s[iíỉ]nh\s*ng[àa]y|\bSN\b|[Đđ]i[ệe]n\s*tho|S[ĐD]T|thu[êe]\s*bao|IM[EES]I", re.I)
     weak = [i for i, ws in enumerate(main)
-            if len("".join(w[0] for w in ws)) >= 3 and _line_conf(ws) < LOWCONF]
+            if len("".join(w[0] for w in ws)) >= 3 and
+            (_line_conf(ws) < LOWCONF or
+             (_line_conf(ws) < 93 and _FLD.search(" ".join(w[0] for w in ws))))]
     if not weak:
         log.append("%s italic_lines=0/0" % tag)
         return main
@@ -1596,6 +2165,8 @@ def find_vb_date(lines):
             continue
         seen.add(i)
         t = _strip_vn(lines[i]).lower()
+        if re.search(r"\btu\s*ngay|\bden\s*ngay|\bbk\s*4|sinh\s*ngay|ngay\s*sinh", t):
+            continue                  # ngày của biện pháp / ngày sinh, không phải ngày văn bản
         # sửa chữ↔số trong cụm số
         t = re.sub(r"(?<=\d)[oOlIi|!](?=\d)|(?<=\d)[oOlIi|!]\b|\b[oOlI|](?=\d)",
                    lambda m: m.group(0).translate(_DATE_DIG), t)
@@ -1619,6 +2190,38 @@ def find_vb_date(lines):
                 if d:
                     return d
     return ""
+
+
+# Họ phổ biến: chữ IN HOA hay bị mất dấu ngã/huyền ("NGUYỄN" → "NGUYÊN") → sửa lại họ
+_SURNAME = {"NGUYEN": "Nguyễn", "TRAN": "Trần", "LE": "Lê", "PHAM": "Phạm", "HOANG": "Hoàng",
+            "HUYNH": "Huỳnh", "PHAN": "Phan", "VU": "Vũ", "VO": "Võ", "DANG": "Đặng", "BUI": "Bùi",
+            "DO": "Đỗ", "HO": "Hồ", "NGO": "Ngô", "DUONG": "Dương", "LY": "Lý", "TRUONG": "Trương",
+            "DINH": "Đinh", "LAM": "Lâm", "TRINH": "Trịnh", "DOAN": "Đoàn", "LUONG": "Lương",
+            "HA": "Hà", "TO": "Tô", "LUU": "Lưu", "CHAU": "Châu", "THAI": "Thái", "QUACH": "Quách",
+            "TONG": "Tống", "VUONG": "Vương", "TA": "Tạ", "CAO": "Cao", "MAI": "Mai", "TRIEU": "Triệu",
+            "HUA": "Hứa", "KIEU": "Kiều", "LAI": "Lại", "NONG": "Nông", "THACH": "Thạch", "DAO": "Đào"}
+_SURNAME_OK = set(_SURNAME.values()) | {"La", "Lã", "Lò", "Đàm", "Mạc", "Âu", "Ninh", "Bạch",
+                                         "Giang", "Khúc", "Kim", "Đồng", "Phùng", "Tăng", "Văn",
+                                         "Hầu", "Doãn", "Diệp", "Lục", "Mã", "Từ", "Ông", "Thân", "Hàn"}
+
+
+def _fix_surname(name):
+    t = (name or "").strip()
+    if not t:
+        return t
+    parts = t.split()
+    first = parts[0]
+    cap = first[:1].upper() + first[1:].lower()
+    if cap in _SURNAME_OK:
+        if first.isupper() and len(parts) > 1 and all(p.isupper() for p in parts):
+            return t
+        return t
+    key = _strip_vn(first).upper()
+    if key in _SURNAME:
+        fixed = _SURNAME[key]
+        parts[0] = fixed.upper() if first.isupper() else fixed
+        return " ".join(parts)
+    return t
 
 
 def norm_d(d):
@@ -1962,6 +2565,7 @@ def parse(raw, tab="gs"):
     id_ten, id_ns = parse_identity(lines)
     if id_ten and not r["hoten"]:
         r["hoten"] = id_ten
+    r["hoten"] = _fix_surname(r.get("hoten", ""))
     r["namsinh"] = id_ns or find_namsinh(lines)
     if not r["namsinh"] and i_ht >= 0:
         # dự phòng: năm đứng riêng trong dòng họ tên / 2 dòng sau
@@ -2044,6 +2648,21 @@ def parse(raw, tab="gs"):
                 r["ngayxong"] = bd + " - " + kt      # ô "Ngày BĐ - KT"
             elif kt:
                 r["ngayxong"] = kt
+            # Có cả BK4.2 và BK4.3 → ghi riêng từng khoảng, cách nhau "; "
+            #   "25/12/2026-01/01/2027; 01/12/2026-25/12/2026" (BK4.2 trước, BK4.3 sau)
+            if bk.get("2") and bk.get("3"):
+                def _p(x):
+                    try:
+                        dd, mm, yy = x.split("/")
+                        return "%02d/%02d/%s" % (int(dd), int(mm), yy)
+                    except Exception:
+                        return x or ""
+                def _span(ab):
+                    a2, b2 = ab
+                    return (_p(a2) + "-" + _p(b2)) if (a2 and b2) else _p(a2 or b2)
+                s2, s3 = _span(bk["2"]), _span(bk["3"])
+                if s2 and s3 and s2 != s3:
+                    r["ngayxong"] = s2 + "; " + s3
         else:
             bd, kt = r["ngaynhan"], r["ngayxong"]
             if bd and kt and "-" not in kt:

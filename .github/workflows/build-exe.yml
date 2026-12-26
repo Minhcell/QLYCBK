@@ -2,7 +2,7 @@ name: Build QLYC_Server.exe
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, test-ghitay ]
   workflow_dispatch:
 
 permissions:
@@ -69,6 +69,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.run_number }}
+          files: dist/QLYC_Server.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Bản thử nghiệm (không phải bản chính)
+        if: github.ref == 'refs/heads/test-ghitay'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: test-v${{ github.run_number }}
+          name: Thử nghiệm đọc chữ viết tay ${{ github.run_number }}
+          prerelease: true
+          make_latest: false
           files: dist/QLYC_Server.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -180,6 +180,8 @@ table tbody tr:hover td{background:#f5f8ff;}
 .b-va{background:#f3e5f5;color:#4a148c;} .b-kk{background:#fce4ec;color:#880e4f;}
 .b-xx{background:#f0f4f8;color:#4a5e80;}
 .han-ok{color:#156b40;font-size:11px;} .han-soon{color:#e65100;font-size:11px;font-weight:700;}
+.han{font-size:11.5px;font-weight:600;white-space:nowrap;line-height:1.25;}
+.han .han-note{font-size:10px;font-weight:600;display:block;margin-top:1px;}
 .han-over{color:#b71c1c;font-size:11px;font-weight:700;}
 
 /* ── THỐNG KÊ ── */
@@ -216,7 +218,14 @@ table tbody tr:hover td{background:#f5f8ff;}
 /* ── XEM TRƯỚC NHIỀU FILE SCAN ── */
 .bt-tbl input,.bt-tbl select,.bt-tbl textarea{width:100%;font-size:11.5px;padding:3px 4px;
   border:1px solid #cbd5e1;border-radius:4px;font-family:inherit;background:#fff;}
-.bt-tbl textarea{min-width:220px;resize:vertical;}
+.bt-tbl textarea{min-width:160px;resize:vertical;}
+.bt-tbl select{min-width:78px !important;max-width:110px;}
+.ns-wrap{display:flex;gap:4px;align-items:center;}
+.ns-wrap input{flex:1;min-width:0;}
+.ns-cal{border:1px solid #cbd5e1;background:#f5f7fb;border-radius:6px;padding:4px 7px;cursor:pointer;font-size:13px;}
+.bt-tbl textarea.bt-ta{min-width:0;resize:none;overflow:hidden;line-height:1.3;white-space:pre-wrap;
+  word-break:break-word;overflow-wrap:anywhere;}
+.bt-tbl td{white-space:normal;}
 .bt-tbl td{vertical-align:top;padding:3px 4px !important;}
 .bt-tbl tr.bt-ok td{background:#ecfdf3;}
 .bt-tbl tr.bt-err td{background:#fdecea;}
@@ -437,6 +446,12 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
 .list-zone table tbody td,.list-zone table thead th{padding-left:5px;padding-right:5px;}
 .list-zone table tbody td[style*="min-width:120px"]{min-width:0!important;}
 .list-zone .han-ok small{display:none;}
+/* Cột Nội dung: xuống hàng gọn trong bề rộng cột, xem đủ nội dung không cần cuộn ngang */
+.list-zone table tbody td.nd-cell{white-space:normal;min-width:220px;max-width:380px;
+  word-break:break-word;overflow-wrap:anywhere;line-height:1.35;vertical-align:top;}
+/* Cột LĐ/CB phối hợp: cũng xuống hàng gọn như cột Nội dung */
+.list-zone table tbody td.ph-cell{white-space:normal;min-width:150px;max-width:240px;
+  word-break:break-word;overflow-wrap:anywhere;line-height:1.35;vertical-align:top;}
 .list-zone table tbody tr:nth-child(even) td{background:#fafcff;}
 .list-zone table tbody tr:hover td{background:#eef4ff;}
 .list-zone table tbody td div{flex-wrap:nowrap!important;}
@@ -448,6 +463,17 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
 .split{position:relative;}
 .split > [id$="-delall-zone"]{position:relative;height:0;margin:0!important;z-index:6;}
 .split > [id$="-delall-zone"] .btn{position:absolute;right:14px;top:3px;padding:2px 8px!important;font-size:10.5px!important;}
+
+/* Thống kê: cột Nội dung rộng gấp đôi, cột LĐ/CB phối hợp hẹp còn một nửa, đều xuống hàng gọn */
+td.tk-nd{font-size:11px;white-space:normal;min-width:280px;max-width:420px;word-break:break-word;overflow-wrap:anywhere;line-height:1.35;}
+td.tk-ph{font-size:11px;white-space:normal;min-width:75px;max-width:120px;word-break:break-word;overflow-wrap:anywhere;line-height:1.35;}
+/* KẺ KHUNG Ô cho tất cả bảng kết quả (Giám sát, Xác minh, Thống kê, Báo cáo, Tài khoản, xem trước khi Add) */
+table thead th, table tbody td{border-right:1px solid #aebcd3;border-bottom:1px solid #aebcd3;}
+table thead th{border-bottom:2px solid #95a7c4;}
+table thead th:last-child, table tbody td:last-child{border-right:none;}
+.utbl, .bc-donvi-table{border:1px solid #aebcd3;}
+.utbl th, .utbl td, .bc-donvi-table th, .bc-donvi-table td{border:1px solid #aebcd3;}
+table[style*="border-collapse:collapse"] th, table[style*="border-collapse:collapse"] td{border:1px solid #aebcd3;}
 </style>
 </head>
 <body>
@@ -661,7 +687,7 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
                 </div>
                 <div class="ffile" id="gs-scan-cur"></div>
               </div>
-              <div class="frow"><label>Năm Sinh</label><input type="text" id="gs-namsinh" placeholder="VD: 1985"></div>
+              <div class="frow"><label>Năm Sinh</label><div class="ns-wrap"><input type="text" id="gs-namsinh" placeholder="VD: 1985 hoặc 12/05/1985" inputmode="numeric" maxlength="10" oninput="nsFilter(this)"><button type="button" class="ns-cal" title="Chọn ngày sinh" onclick="nsPick('gs-namsinh')">📅</button></div></div>
               <div class="frow f2"><label>Họ Tên Đối Tượng</label><input type="text" id="gs-hoten" placeholder="Họ và tên đối tượng..."></div>
               <div class="frow f2"><label>SĐT Giám Sát <small style="color:#8a9ab8">(nhiều số dùng dấu ; )</small></label><input type="text" id="gs-sdt" placeholder="0901234567; 0907654321..."></div>
               <div class="frow"><label>Tính Chất</label><select id="gs-tinhchat"><option value="">-- Chọn --</option></select></div>
@@ -800,7 +826,7 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
                 </div>
                 <div class="ffile" id="xm-scan-cur"></div>
               </div>
-              <div class="frow"><label>Năm Sinh</label><input type="text" id="xm-namsinh" placeholder="VD: 1985"></div>
+              <div class="frow"><label>Năm Sinh</label><div class="ns-wrap"><input type="text" id="xm-namsinh" placeholder="VD: 1985 hoặc 12/05/1985" inputmode="numeric" maxlength="10" oninput="nsFilter(this)"><button type="button" class="ns-cal" title="Chọn ngày sinh" onclick="nsPick('xm-namsinh')">📅</button></div></div>
               <div class="frow f2"><label>Họ Tên Đối Tượng</label><input type="text" id="xm-hoten" placeholder="Họ và tên đối tượng..."></div>
               <div class="frow f2"><label>SĐT Xác Minh <small style="color:#8a9ab8">(nhiều số dùng dấu ; )</small></label><input type="text" id="xm-sdt" placeholder="0901234567; 0907654321..."></div>
               <div class="frow"><label>Tính Chất</label><select id="xm-tinhchat"><option value="">-- Chọn --</option></select></div>
@@ -923,14 +949,14 @@ html{scrollbar-width:auto;scrollbar-color:#8fa6c4 #e8eef6;}
             </div>
             <div class="ffile" id="e-scan-cur"></div>
           </div>
-          <div class="frow"><label>Năm Sinh</label><input type="text" id="e-namsinh"></div>
+          <div class="frow"><label>Năm Sinh</label><div class="ns-wrap"><input type="text" id="e-namsinh" placeholder="VD: 1985 hoặc 12/05/1985" inputmode="numeric" maxlength="10" oninput="nsFilter(this)"><button type="button" class="ns-cal" title="Chọn ngày sinh" onclick="nsPick('e-namsinh')">📅</button></div></div>
           <div class="frow f2"><label>Họ Tên</label><input type="text" id="e-hoten"></div>
           <div class="frow"><label>Tính Chất</label><select id="e-tinhchat"><option value="">--</option></select></div>
           <div class="frow"><label>Lực Lượng</label><select id="e-lucluong"><option value="">--</option><option>An ninh</option><option>Cảnh sát</option></select></div>
           <div class="frow f2"><label>Đối Tượng</label><select id="e-doituong"><option value="">--</option></select></div>
           <div class="frow f2"><label>SĐT</label><input type="text" id="e-sdt"></div>
           <div class="frow f2"><label>Số CA / Mã CA</label><input type="text" id="e-soca"></div>
-          <div class="frow f4"><label>Nội Dung</label><textarea id="e-noidung" rows="2"></textarea></div>
+          <div class="frow f4"><label>Nội Dung</label><textarea id="e-noidung" rows="2" oninput="autoGrow(this)" style="resize:vertical;overflow:hidden"></textarea></div>
           <div class="frow"><label>Ngày BĐ / Đến</label><input type="text" id="e-ngaynhan" placeholder="dd/mm/yyyy"></div>
           <div class="frow"><label>Ngày KT / BĐ-KT</label><input type="text" id="e-ngayxong"></div>
           <div class="frow f2"><label>Đơn Vị</label><select id="e-donvi"><option value="">--</option></select></div>
@@ -1449,15 +1475,22 @@ function badge(dt) {
   return `<span class="bdg ${m[canon]||'b-xx'}">${esc(canon||dt||'')}</span>`;
 }
 function hanHtml(ts) {
+  // Ngày kết thúc + chú thích chữ nhỏ bên dưới theo số ngày còn lại:
+  //   > 7 ngày: xanh "Còn N ngày" · 4–7 ngày: tím · 0–3 ngày: nâu
+  //   quá hạn 1–2 ngày: đỏ "Đã hết hạn" · quá hạn từ ngày thứ 3: ngày đỏ, không chú thích
   if (!ts || !parseInt(ts)) return '<span style="color:#aaa">—</span>';
-  const diff = parseInt(ts) - Math.floor(Date.now()/1000);
-  const days = Math.floor(diff / 86400);
-  const dateStr = new Date(ts*1000).toLocaleDateString('vi-VN');
-  if (diff <= 0)  return `<span class="han-over">🔴 ${dateStr}</span>`;
-  if (days === 0) return `<span class="han-soon">⚠️ ${dateStr}<br><small>Hết hạn hôm nay!</small></span>`;
-  if (days <= 3)  return `<span class="han-soon">⚠️ ${dateStr}<br><small>Còn ${days} ngày hết hạn</small></span>`;
-  if (days <= 7)  return `<span class="han-soon">🟡 ${dateStr}<br><small>Còn ${days} ngày hết hạn</small></span>`;
-  return `<span class="han-ok">✅ ${dateStr}<br><small>Còn ${days} ngày</small></span>`;
+  const end = new Date(parseInt(ts) * 1000); end.setHours(0, 0, 0, 0);
+  const now = new Date(); now.setHours(0, 0, 0, 0);
+  const days = Math.round((end - now) / 86400000);
+  const dateStr = end.toLocaleDateString('vi-VN', {day: '2-digit', month: '2-digit', year: 'numeric'});
+  const box = (color, note) => `<span class="han" style="color:${color}">${dateStr}` +
+    (note ? `<br><small class="han-note" style="color:${color}">${note}</small>` : '') + '</span>';
+  if (days > 7)  return box('#15803d', `Còn ${days} ngày`);
+  if (days >= 4) return box('#7e22ce', `Còn ${days} ngày`);
+  if (days >= 1) return box('#92400e', `Còn ${days} ngày`);
+  if (days === 0) return box('#92400e', 'Hết hạn hôm nay');
+  if (days >= -2) return box('#dc2626', 'Đã hết hạn');
+  return box('#dc2626', '');
 }
 
 // ─────────────────────────────────────────────────
@@ -1541,8 +1574,8 @@ function renderGsList(rows) {
       style="color:${r.so_kq>0?'#156b40':'#8a9ab8'};font-weight:700;font-size:11px">
       [${r.so_kq} VB / ${r.tong_trang} tr]</a>`;
     const editDel = CANEDIT
-      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('gs',${r.id},false)" title="Sửa">✏️</button>
-         <button class="btn btn-red btn-xs" onclick="gsDel(${r.id})" title="Xóa">🗑</button>`
+      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('gs',${r.id},false)" title="Sửa">✏️</button>` +
+        (CANEDIT ? `<button class="btn btn-red btn-xs" onclick="gsDel(${r.id})" title="Xóa (cần mật khẩu Admin)">🗑</button>` : '')
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('gs',${r.id},false)">👁 Xem</button>`;
     h += `<tr class="${over?'row-over':''}">
       <td style="text-align:center;font-weight:700">${i+1}</td>
@@ -1551,16 +1584,16 @@ function renderGsList(rows) {
       </td>
       <td style="white-space:nowrap;font-size:11px">${kyHieu}</td>
       <td style="min-width:120px"><strong>${esc(r.hoten)||'—'}</strong></td>
-      <td style="font-size:11px;min-width:120px">${esc(r.sdtgiamsat)||'—'}</td>
+      <td style="font-size:11px;white-space:nowrap">${fmtPhones(r.sdtgiamsat)}</td>
       <td>${esc(r.tinhchat)||'—'}</td>
       <td>${llBadge}</td>
       <td>${badge(r.doituong)}</td>
       <td style="font-size:11px">${esc(r.soca)||'—'}</td>
-      <td style="max-width:150px;font-size:11px" title="${esc(r.noidung)}">${esc(r.noidung)||'—'}</td>
+      <td class="nd-cell" style="font-size:11px">${esc(r.noidung)||'—'}</td>
       <td style="white-space:nowrap;font-size:11px">${r.ngaynhan_f||'—'}</td>
       <td style="white-space:nowrap">${hanHtml(r.ngayxong)}</td>
       <td>${esc(r.donvi)||'—'}</td>
-      <td style="font-size:11px">${esc(r.doiphoihop)||'—'}</td>
+      <td class="ph-cell" style="font-size:11px">${esc(r.doiphoihop)||'—'}</td>
       <td style="font-size:11px">${esc(r.canbo)||'—'}</td>
       <td>${kqBtn}</td>
     </tr>`;
@@ -1606,11 +1639,46 @@ function goPage(tab, page) {
   if (el && el.scrollIntoView) el.scrollIntoView({behavior:'smooth', block:'start'});
 }
 
+// Hộp nhập mật khẩu xóa (mật khẩu đăng nhập của Admin) → trả về mật khẩu hoặc null
+function askDelPw(title, note) {
+  return new Promise(res => {
+    const ov = document.createElement('div');
+    ov.className = 'ov show';
+    ov.style.zIndex = 99999;
+    ov.innerHTML = `<div class="modal" style="width:420px;max-width:95vw;">
+      <div class="mhdr" style="background:#c62828;color:#fff;"><h2>🔒 ${esc(title)}</h2></div>
+      <div class="mbody" style="padding:14px 16px;font-size:13px;line-height:1.5;">
+        ${note ? `<div style="margin-bottom:8px">${note}</div>` : ''}
+        <label style="font-weight:600">Nhập mật khẩu Admin để xóa:</label>
+        <input type="password" id="delpw-in" autocomplete="current-password"
+          style="width:100%;margin-top:6px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px">
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid #e3e8f0;">
+        <button class="btn btn-ghost btn-sm" data-v="0">Hủy</button>
+        <button class="btn btn-red btn-sm" data-v="1">🗑 Xóa</button>
+      </div></div>`;
+    const done = v => { ov.remove(); res(v); };
+    ov.addEventListener('click', e => {
+      const b = e.target.closest('button[data-v]');
+      if (!b) return;
+      done(b.dataset.v === '1' ? ($('delpw-in').value || '') : null);
+    });
+    ov.addEventListener('keydown', e => {
+      if (e.key === 'Enter') done($('delpw-in').value || '');
+      if (e.key === 'Escape') done(null);
+    });
+    document.body.appendChild(ov);
+    setTimeout(() => $('delpw-in').focus(), 50);
+  });
+}
+
 async function gsDel(id) {
   if (!CANEDIT) { alert('Không có quyền xóa'); return; }
-  if (!confirm('Xóa bản ghi này? Không thể hoàn tác!')) return;
-  const d = await POST('gs_del', {id}, {});
-  if (d.ok) gsLoadList(); else alert(d.msg);
+  const pw = await askDelPw('Xóa yêu cầu giám sát', 'Bản ghi và file đính kèm sẽ bị xóa, <b>không thể hoàn tác</b>.');
+  if (pw === null) return;
+  if (!pw) { alert('Chưa nhập mật khẩu Admin'); return; }
+  const d = await POST('gs_del', {id, delpw: pw}, {});
+  if (d.ok) { gsLoadList(); showToast('🗑 Đã xóa yêu cầu', 'ok', 2500); } else alert(d.msg);
 }
 
 // ─────────────────────────────────────────────────
@@ -1721,8 +1789,8 @@ function renderXmList(rows) {
       style="color:${r.so_kq>0?'#156b40':'#8a9ab8'};font-weight:700;font-size:11px">
       [${r.so_kq} VB / ${r.tong_trang} tr]</a>`;
     const editDel = CANEDIT
-      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('xm',${r.id},false)" title="Sửa">✏️</button>
-         <button class="btn btn-red btn-xs" onclick="xmDel(${r.id})" title="Xóa">🗑</button>`
+      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('xm',${r.id},false)" title="Sửa">✏️</button>` +
+        (CANEDIT ? `<button class="btn btn-red btn-xs" onclick="xmDel(${r.id})" title="Xóa (cần mật khẩu Admin)">🗑</button>` : '')
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('xm',${r.id},false)">👁 Xem</button>`;
     h += `<tr>
       <td style="text-align:center;font-weight:700">${i+1}</td>
@@ -1731,16 +1799,16 @@ function renderXmList(rows) {
       </td>
       <td style="white-space:nowrap;font-size:11px">${kyHieu}</td>
       <td style="min-width:120px"><strong>${esc(r.hoten)||'—'}</strong></td>
-      <td style="font-size:11px;min-width:120px">${esc(r.sdtxacminh)||'—'}</td>
+      <td style="font-size:11px;white-space:nowrap">${fmtPhones(r.sdtxacminh)}</td>
       <td>${esc(r.tinhchat)||'—'}</td>
       <td>${llBadge}</td>
       <td>${badge(r.doituong)}</td>
       <td style="font-size:11px">${esc(r.soca)||'—'}</td>
-      <td style="max-width:150px;font-size:11px" title="${esc(r.noidung)}">${esc(r.noidung)||'—'}</td>
+      <td class="nd-cell" style="font-size:11px">${esc(r.noidung)||'—'}</td>
       <td style="white-space:nowrap;font-size:11px">${r.ngaynhan_f||'—'}</td>
-      <td style="font-size:11px">${esc(r.ngayxong)||'—'}</td>
+      <td style="font-size:11px;white-space:nowrap">${fmtSpans(r.ngayxong)}</td>
       <td>${esc(r.donvi)||'—'}</td>
-      <td style="font-size:11px">${esc(r.doiphoihop||r.phoihop)||'—'}</td>
+      <td class="ph-cell" style="font-size:11px">${esc(r.doiphoihop||r.phoihop)||'—'}</td>
       <td style="font-size:11px">${esc(r.loaiyc)||'—'}</td>
       <td>${kqBtn}</td>
     </tr>`;
@@ -1751,9 +1819,11 @@ function renderXmList(rows) {
 
 async function xmDel(id) {
   if (!CANEDIT) { alert('Không có quyền xóa'); return; }
-  if (!confirm('Xóa bản ghi này?')) return;
-  const d = await POST('xm_del', {id}, {});
-  if (d.ok) xmLoadList(); else alert(d.msg);
+  const pw = await askDelPw('Xóa yêu cầu xác minh', 'Bản ghi và file đính kèm sẽ bị xóa, <b>không thể hoàn tác</b>.');
+  if (pw === null) return;
+  if (!pw) { alert('Chưa nhập mật khẩu Admin'); return; }
+  const d = await POST('xm_del', {id, delpw: pw}, {});
+  if (d.ok) { xmLoadList(); showToast('🗑 Đã xóa yêu cầu', 'ok', 2500); } else alert(d.msg);
 }
 
 async function xmSearch() {
@@ -2110,24 +2180,24 @@ function renderTK(d, tab) {
       style="color:${r.so_kq>0?'#156b40':'#8a9ab8'};font-weight:700;font-size:11px">
       [${r.so_kq} VB / ${r.tong_trang} tr]</a>`;
     const editDel = CANEDIT
-      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('${tab}',${r.id},false)" title="Sửa">✏️</button>
-         <button class="btn btn-red btn-xs" onclick="${tab}Del(${r.id})" title="Xóa">🗑</button>`
+      ? `<button class="btn btn-ora btn-xs" onclick="openEdit('${tab}',${r.id},false)" title="Sửa">✏️</button>` +
+        (CANEDIT ? `<button class="btn btn-red btn-xs" onclick="${tab}Del(${r.id})" title="Xóa (cần mật khẩu Admin)">🗑</button>` : '')
       : `<button class="btn btn-ghost btn-xs" onclick="openEdit('${tab}',${r.id},false)">👁 Xem</button>`;
     const sdt = isGs ? r.sdtgiamsat : r.sdtxacminh;
     h += `<tr class="${over?'row-over':''}">
       <td style="text-align:center;font-weight:700">${i+1}</td>
       <td style="white-space:nowrap;font-size:11px">${kyHieu}</td>
       <td style="min-width:110px"><strong>${esc(r.hoten)||'—'}</strong></td>
-      <td style="font-size:11px;min-width:110px">${esc(sdt)||'—'}</td>
+      <td style="font-size:11px;white-space:nowrap">${fmtPhones(sdt)}</td>
       <td>${esc(r.tinhchat)||'—'}</td>
       <td>${llBadge}</td>
       <td>${badge(r.doituong)}</td>
       <td style="font-size:11px">${esc(r.soca)||'—'}</td>
-      <td style="max-width:140px;font-size:11px" title="${esc(r.noidung)}">${esc(r.noidung)||'—'}</td>
+      <td class="tk-nd">${esc(r.noidung)||'—'}</td>
       <td style="white-space:nowrap;font-size:11px">${r.ngaynhan_f||'—'}</td>
-      <td style="white-space:nowrap">${isGs?hanHtml(r.ngayxong):esc(r.ngayxong)||'—'}</td>
+      <td style="white-space:nowrap">${isGs?hanHtml(r.ngayxong):fmtSpans(r.ngayxong)}</td>
       <td>${esc(r.donvi)||'—'}</td>
-      <td style="font-size:11px">${esc(r.doiphoihop||r.phoihop)||'—'}</td>
+      <td class="tk-ph">${esc(r.doiphoihop||r.phoihop)||'—'}</td>
       <td style="font-size:11px">${esc(isGs?r.canbo:r.loaiyc)||'—'}</td>
       <td>${kqBtn}</td>
       <td style="white-space:nowrap">
@@ -2173,6 +2243,7 @@ async function openEdit(tab, id, goKQ) {
   $('e-scan-cur').textContent = r.scan_file ? '📎 Hiện tại: ' + r.scan_file : '';
   EDIT_SCAN = r.scan_file || '';
   editZoomApply();
+  setTimeout(() => autoGrow($('e-noidung')), 30);
 
   // Sync select options trong modal
   const t = isGs ? 'gs' : 'xm';
@@ -2206,6 +2277,68 @@ function editTab(t) {
   });
 }
 
+// ── Năm sinh: chỉ nhận số và dấu "/" (năm hoặc ngày/tháng/năm), có nút chọn ngày ──
+function nsFilter(el) {
+  const v = el.value.replace(/[^0-9\/\-.]/g, '').replace(/[\-.]/g, '/');
+  if (v !== el.value) el.value = v;
+}
+function nsPick(id) {
+  const box = $(id);
+  if (!box) return;
+  const p = document.createElement('input');
+  p.type = 'date';
+  p.style.cssText = 'position:fixed;opacity:0;pointer-events:none;left:0;top:0';
+  const m = (box.value || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) p.value = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  else if (/^\d{4}$/.test(box.value || '')) p.value = `${box.value}-01-01`;
+  document.body.appendChild(p);
+  p.addEventListener('change', () => {
+    if (p.value) { const [y, mo, d] = p.value.split('-'); box.value = `${d}/${mo}/${y}`; }
+    p.remove();
+  });
+  p.addEventListener('blur', () => setTimeout(() => p.remove(), 300));
+  try { p.showPicker(); } catch (e) { p.focus(); p.click(); }
+}
+
+// ── Nhấn Enter = bấm nút chính của khung đang nhập (Tìm / Lưu / Lưu thay đổi) ──
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  const el = e.target;
+  if (!el || !el.closest) return;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA' || tag === 'BUTTON' || (tag === 'INPUT' && /^(file|button|submit|checkbox|radio)$/i.test(el.type))) return;
+  if (tag !== 'INPUT' && tag !== 'SELECT') return;
+  if (el.closest('#ov-batch')) return;                 // bảng xem trước: không tự lưu
+  if (el.closest('#ov-edit')) { e.preventDefault(); editSave(); return; }
+  if (el.closest('.ov')) return;                        // các hộp thoại khác tự xử lý
+  if (el.closest('#panel-gs-thongke')) { e.preventDefault(); gsSearch(); return; }
+  if (el.closest('#panel-xm-thongke')) { e.preventDefault(); xmSearch(); return; }
+  if (el.closest('[id$="-ocr-zone"], [id$="-imp-zone"]')) return;
+  if (el.closest('#panel-gs-nhap .form-zone')) { e.preventDefault(); gsSave(); return; }
+  if (el.closest('#panel-xm-nhap .form-zone')) { e.preventDefault(); xmSave(); return; }
+});
+
+// Hiển thị gọn: mỗi số điện thoại 1 dòng; nhiều khoảng ngày (BK4.2; BK4.3) mỗi khoảng 1 dòng
+function fmtPhones(v) {
+  const t = (v || '').trim();
+  if (!t) return '—';
+  return t.split(/\s*[;,]\s*/).filter(x => x).map(esc).join('<br>');
+}
+function fmtSpans(v) {
+  const t = (v || '').trim();
+  if (!t) return '—';
+  return t.split(/\s*;\s*/).filter(x => x).map(esc).join(';<br>');
+}
+
+// Ô nội dung tự cao theo chữ (xuống hàng vừa khung, không phải cuộn)
+function autoGrow(el) {
+  if (!el) return;
+  el.style.height = 'auto';
+  const mn = el.classList.contains('bt-ta') ? 20 : 48;
+  el.style.height = Math.min(Math.max(el.scrollHeight + 2, mn), window.innerHeight * 0.6) + 'px';
+  el.style.overflowY = el.scrollHeight > window.innerHeight * 0.6 ? 'auto' : 'hidden';
+}
+
 // ── Phóng to / thu nhỏ khung Sửa (nhớ lựa chọn) ──
 let EDIT_SCAN = '';
 function editZoomApply() {
@@ -2229,6 +2362,23 @@ function editZoom() {
   const big = !$('edit-modal').classList.contains('big');
   try { localStorage.setItem('qlyc_edit_big', big ? '1' : '0'); } catch (e) {}
   editZoomApply();
+  setTimeout(() => autoGrow($('e-noidung')), 30);
+}
+
+// Tải lại bảng thống kê đang hiển thị (giữ nguyên bộ lọc và trang đang xem)
+async function tkRefresh(tab) {
+  const out = $(tab+'-tk-out');
+  if (!out || !out.innerHTML.trim() || !(tab==='gs' ? gsTkData : xmTkData)) return;
+  const pg = tab==='gs' ? gsTkPage : xmTkPage;
+  const sc = (out.querySelector('.twrap')||{}).scrollTop || 0, wy = window.scrollY;
+  await (tab==='gs' ? gsSearch() : xmSearch());
+  const d = tab==='gs' ? gsTkData : xmTkData;
+  if (pg > 1) {
+    if (tab==='gs') gsTkPage = pg; else xmTkPage = pg;
+    out.innerHTML = renderTK(d, tab);
+  }
+  const tw = out.querySelector('.twrap'); if (tw) tw.scrollTop = sc;
+  window.scrollTo(0, wy);
 }
 
 async function editSave() {
@@ -2250,6 +2400,7 @@ async function editSave() {
     closeOv('ov-edit');                       // lưu xong → đóng khung sửa
     showToast('✅ Cập nhật thành công!', 'ok', 3000);
     isGs ? gsLoadList() : xmLoadList();
+    tkRefresh(tab);                            // cập nhật liền bảng thống kê (ngày KT, nội dung vừa sửa)
   } else {
     showMsg('edit-msg', d.msg||'❌ Lỗi', 'err');
   }
@@ -2622,7 +2773,14 @@ function btOptions(tab, key, cur) {
 function btRowHtml(r, i) {
   const t = bt.tab;
   const inp = (k, ph, w) => `<input data-k="${k}" data-i="${i}" value="${esc(r.d[k] || '')}"
-      placeholder="${ph || ''}" style="min-width:${w || 90}px" oninput="btEdit(this)">`;
+      placeholder="${ph || ''}" style="min-width:${w || 90}px" oninput="${k === 'namsinh' ? 'nsFilter(this);' : ''}btEdit(this)">`;
+  // ô chữ dài: textarea tự xuống hàng gọn trong ô (SĐT / khoảng ngày mỗi phần 1 dòng)
+  const ta = (k, ph, w) => {
+    let v = r.d[k] || '';
+    if (k === 'sdt' || k === 'ngayxong') v = v.split(/\s*;\s*/).filter(x => x).join(';\n');
+    return `<textarea data-k="${k}" data-i="${i}" rows="1" placeholder="${ph || ''}"
+      class="bt-ta" style="min-width:${w || 90}px" oninput="btEdit(this);autoGrow(this)">${esc(v)}</textarea>`;
+  };
   const sel = (k) => `<select data-k="${k}" data-i="${i}" onchange="btEdit(this)" style="min-width:95px">
       ${btOptions(t, k, r.d[k])}</select>`;
   const cls = (r.state !== 'saved' && r.state !== 'skip' && (r.dup || r.dupRow)) ? 'bt-dup'
@@ -2637,18 +2795,18 @@ function btRowHtml(r, i) {
   return `<tr class="${cls}" id="bt-row-${i}"${ro}>
     <td>${i + 1}</td>
     <td><span class="bt-file" onclick="btOpenFile(${i})" title="Mở xem file">${esc(r.label || r.file.name)}</span></td>
-    <td>${inp('kyhieu', 'Ký hiệu', 110)}</td>
-    <td>${inp('hoten', 'Họ tên', 130)}</td>
+    <td>${ta('kyhieu', 'Ký hiệu', 92)}</td>
+    <td>${ta('hoten', 'Họ tên', 100)}</td>
     <td>${inp('namsinh', 'Năm sinh', 70)}</td>
-    <td>${inp('sdt', 'SĐT', 120)}</td>
+    <td>${ta('sdt', 'SĐT', 128)}</td>
     <td>${sel('tinhchat')}</td>
     <td>${sel('lucluong')}</td>
     <td>${sel('doituong')}</td>
-    <td><textarea data-k="noidung" data-i="${i}" rows="2" oninput="btEdit(this)">${esc(r.d.noidung || '')}</textarea></td>
+    <td><textarea data-k="noidung" data-i="${i}" rows="2" oninput="btEdit(this);autoGrow(this)" style="overflow:hidden">${esc(r.d.noidung || '')}</textarea></td>
     <td>${inp('ngaynhan', 'dd/mm/yyyy', 85)}</td>
-    <td>${inp('ngayxong', t === 'xm' ? 'dd/mm - dd/mm/yyyy' : 'dd/mm/yyyy', t === 'xm' ? 130 : 85)}</td>
+    <td>${t === 'xm' ? ta('ngayxong', 'dd/mm - dd/mm/yyyy', 168) : inp('ngayxong', 'dd/mm/yyyy', 85)}</td>
     <td>${sel('donvi')}</td>
-    <td>${inp('phoihop', 'LĐ/CB phối hợp', 150)}</td>
+    <td>${ta('phoihop', 'LĐ/CB phối hợp', 120)}</td>
     ${t === 'xm' ? `<td><select data-k="loaiyc" data-i="${i}" onchange="btEdit(this)" style="min-width:110px">
       ${['', 'Định vị', 'CCDL', 'Định vị, CCDL'].map(v =>
         `<option value="${v}"${(r.d.loaiyc || '') === v ? ' selected' : ''}>${v || '--'}</option>`).join('')}</select></td>` : ''}
@@ -2659,12 +2817,14 @@ function btRowHtml(r, i) {
 
 function btRender() {
   $('bt-body').innerHTML = bt.rows.map(btRowHtml).join('');
+  setTimeout(() => document.querySelectorAll('#bt-body textarea').forEach(autoGrow), 0);
   btStatus();
 }
 function btRenderRow(i) {
   const old = $('bt-row-' + i);
   if (!old) return btRender();
   old.outerHTML = btRowHtml(bt.rows[i], i);
+  setTimeout(() => { const tr = $('bt-row-' + i); if (tr) tr.querySelectorAll('textarea').forEach(autoGrow); }, 0);
   btStatus();
 }
 function btStatus() {
@@ -2685,7 +2845,10 @@ function btStatus() {
 function btEdit(el) {
   const r = bt.rows[+el.dataset.i];
   if (!r) return;
-  r.d[el.dataset.k] = el.value;
+  // ô nhiều dòng (SĐT, khoảng ngày, họ tên…) → lưu lại thành 1 dòng "a; b"
+  r.d[el.dataset.k] = (el.tagName === 'TEXTAREA' && el.dataset.k !== 'noidung')
+    ? el.value.replace(/\s*\n\s*/g, ' ').replace(/\s*;\s*/g, '; ').trim()
+    : el.value;
   if (['kyhieu', 'donvi', 'ngaynhan', 'ngayxong', 'sdt', 'hoten'].includes(el.dataset.k)) {
     clearTimeout(bt.dupTimer);
     bt.dupTimer = setTimeout(() => btCheckDup(), 600);
@@ -3385,20 +3548,16 @@ async function delAllRequests(tab) {
     + `KHÔNG THỂ khôi phục.\n\n`
     + `Bạn có chắc chắn muốn tiếp tục?`)) return;
 
-  const nhap = prompt(
-      `Xác nhận lần cuối.\n\n`
-    + `Để xóa toàn bộ yêu cầu ${ten}, hãy gõ chính xác dòng chữ:\n\n`
-    + `XOA TAT CA`);
-  if (nhap === null) return;
-  if (nhap.trim().toUpperCase() !== 'XOA TAT CA') {
-    alert('Chuỗi xác nhận không đúng. Đã hủy thao tác xóa.');
-    return;
-  }
+  const pw = await askDelPw(`Xóa TẤT CẢ yêu cầu ${ten}`,
+    `Toàn bộ <b>${soLuong}</b> yêu cầu ${ten} và file đính kèm sẽ bị xóa <b>vĩnh viễn</b>.`);
+  if (pw === null) return;
+  if (!pw) { alert('Chưa nhập mật khẩu xóa. Đã hủy thao tác xóa.'); return; }
 
   showToast('⏳ Đang xóa toàn bộ dữ liệu...', 'warn', 10000);
   const fd = new FormData();
   fd.append('action', tab + '_del_all');
   fd.append('confirm', 'XOA TAT CA');
+  fd.append('delpw', pw);
   try {
     const res = await fetch('api.php', {method:'POST', body:fd});
     const txt = await res.text();
